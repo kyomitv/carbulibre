@@ -1,34 +1,165 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<p align="center">
+  <img src="./docs/banner.jpg" alt="CarbuLibre — Carte et calculateur de prix des carburants open source" width="100%" />
+</p>
 
-## Getting Started
+<h1 align="center">CarbuLibre</h1>
 
-First, run the development server:
+<p align="center">
+  <strong>PWA open source en Next.js pour trouver la station-service la moins chère à proximité en France et calculer le coût exact du plein selon votre voiture.</strong>
+</p>
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+<p align="center">
+  <img src="https://img.shields.io/badge/Next.js-16-0f172a?style=flat-square&logo=nextdotjs" alt="Next.js 16" />
+  <img src="https://img.shields.io/badge/PWA-Installable-1d4ed8?style=flat-square" alt="PWA Installable" />
+  <img src="https://img.shields.io/badge/Open_Data-100%25_Gratuit-059669?style=flat-square" alt="Open Data 100% Gratuit" />
+  <img src="https://img.shields.io/badge/Licence-MIT-475569?style=flat-square" alt="Licence MIT" />
+</p>
+
+---
+
+## Aperçu visuel (Thème Clair & Sombre — Liquid Glass)
+
+CarbuLibre propose une interface **Liquid Glass / Glassmorphism** lisible de jour comme de nuit, avec bascule **Thème Clair / Thème Sombre** (et adaptation automatique des tuiles cartographiques).
+
+| Mode Clair (OpenStreetMap) | Mode Sombre (Liquid Glass & Carte adaptée) |
+| :---: | :---: |
+| ![Mode Clair CarbuLibre](./docs/preview-light.png) | ![Mode Sombre CarbuLibre](./docs/preview-dark.png) |
+
+---
+
+## Fonctionnalités principales
+
+- **Carte interactive & anti-chevauchement** :
+  - Pastilles de prix colorées par quartile tarifaire (vert = moins chères, ambre = moyenne, rouge = plus chères, `★` pour la station `#1`).
+  - Regroupement visuel intelligent selon le niveau de zoom pour garder la carte lisible en zone urbaine dense.
+  - Bascule instantanée entre **OpenStreetMap** et **Plan IGN France** (Géoplateforme).
+  - Bouton **« Rechercher dans cette zone »** lors du déplacement sur la carte.
+- **Prix officiels en direct** :
+  - Flux gouvernemental mis à jour toutes les 10 minutes (`E10`, `Gazole`, `SP95`, `SP98`, `E85`, `GPLc`).
+  - Indication de la fraîcheur de chaque tarif (`Il y a X min/h`) et signalement des ruptures temporaires.
+- **Sélecteur de voiture & Calculateur de plein** :
+  - Recherche de véhicule connectée à l'API ouverte **ADEME Car Labelling** (+ base de modèles populaires français).
+  - Estimation automatique du carburant compatible, de la capacité du réservoir (20–90 L) et de la consommation mixte.
+  - Choix du niveau de remplissage (`25%`, `50%`, `75%`, `100%`).
+  - **Calcul du coût réel avec détour aller-retour** : permet de comparer si une station légèrement moins chère mais plus éloignée reste vraiment rentable.
+- **Recherche d'adresse & GPS** :
+  - Géolocalisation navigateur (*« Autour de moi »*) et autocomplétion des villes/codes postaux/adresses via la **Géoplateforme IGN**.
+- **PWA Installable** :
+  - Manifeste Web App, icônes dédiées (`192px`, `512px`, `apple-touch-icon`), Service Worker léger et sauvegarde locale des préférences (`localStorage`).
+
+---
+
+## Architecture & APIs Open Data (0 € · sans clé API)
+
+Toutes les données proviennent exclusivement d'APIs publiques, gratuites et ouvertes, relayées via des Route Handlers Next.js pour optimiser le cache et la résilience :
+
+```mermaid
+flowchart LR
+  UI["PWA Next.js (Client + Leaflet)"] -->|/api/stations| ST["API Route /api/stations"]
+  UI -->|/api/geocode| GEO["API Route /api/geocode"]
+  UI -->|/api/vehicles| VEH["API Route /api/vehicles"]
+
+  ST -->|Prix temps réel 10 min| GOUV["data.economie.gouv.fr (DGCCRF)"]
+  ST -->|Enseignes & noms| AAZ["api.prix-carburants.2aaz.fr"]
+  GEO -->|Autocomplétion BAN/IGN| IGNG["data.geopf.fr/geocodage"]
+  VEH -->|Modèles & consos| ADEME["data.ademe.fr (Car Labelling)"]
+  UI -->|Tuiles cartographiques| TILES["OpenStreetMap / Plan IGN"]
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Domaine | Source officielle / ouverte | Endpoint utilisé |
+| --- | --- | --- |
+| **Prix des carburants (v2)** | Ministère de l'Économie (DGCCRF) | `data.economie.gouv.fr/api/explore/v2.1/.../prix-des-carburants-en-france-flux-instantane-v2` |
+| **Enseignes & noms des stations** | API communautaire Open Data | `api.prix-carburants.2aaz.fr/stations/around` |
+| **Géocodage & autocomplétion** | Géoplateforme IGN / Base Adresse Nationale | `data.geopf.fr/geocodage/completion` & `/search` |
+| **Fiches véhicules & consos** | ADEME — Car Labelling | `data.ademe.fr/data-fair/api/v1/datasets/ademe-car-labelling` |
+| **Fonds de carte** | OpenStreetMap & IGN France | `tile.openstreetmap.org` & `data.geopf.fr/wmts` |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-## Learn More
+## Formule de calcul du plein & du détour
 
-To learn more about Next.js, take a look at the following resources:
+- **Litres à remplir** :
+  $$L_{\text{plein}} = \text{Réservoir (L)} \times \frac{\text{Remplissage (\%)}}{100}$$
+- **Coût du plein** :
+  $$C_{\text{plein}} = P_{\text{litre}} \times L_{\text{plein}}$$
+- **Coût réel avec détour aller-retour** (option activable) :
+  $$C_{\text{réel}} = C_{\text{plein}} + \left(\frac{2 \times d_{\text{km}}}{100} \times \text{Conso}_{L/100}\right) \times P_{\text{litre}}$$
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Installation & Développement local
 
-## Deploy on Vercel
+### Prérequis
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- **Node.js 20+** (recommandé : Node 22)
+- **npm** (ou `pnpm` / `yarn`)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Lancer en local
+
+```bash
+git clone https://github.com/kyomitv/carbulibre.git
+cd carbulibre
+npm install
+npm run dev
+```
+
+Ouvrez ensuite [http://localhost:3000](http://localhost:3000).
+
+### Build de production
+
+```bash
+npm run lint
+npm run build
+npm start
+```
+
+---
+
+## Déploiement sur Vercel
+
+Le projet est prêt pour un déploiement instantané sur Vercel (aucune variable d'environnement ni clé API requise) :
+
+```bash
+npx vercel --prod
+```
+
+---
+
+## Structure du projet
+
+```text
+carbulibre/
+├── docs/                        # Bannière et captures d'écran du README
+├── public/
+│   ├── icons/                   # Icônes PWA (SVG, 192x192, 512x512)
+│   └── sw.js                    # Service Worker (cache shell + bypass /api/)
+├── src/
+│   ├── app/
+│   │   ├── api/
+│   │   │   ├── geocode/route.ts # Proxy Géoplateforme IGN
+│   │   │   ├── stations/route.ts# Agrégation DGCCRF + 2aaz
+│   │   │   └── vehicles/route.ts# Recherche ADEME Car Labelling + presets
+│   │   ├── globals.css          # Thèmes Clair/Sombre & Liquid Glass
+│   │   ├── layout.tsx           # Métadonnées PWA & polices
+│   │   ├── manifest.ts          # Manifeste Web App
+│   │   └── page.tsx             # Point d'entrée
+│   ├── components/
+│   │   ├── CarbuLibreApp.tsx    # Orchestration état, thèmes, filtres, liste
+│   │   ├── FuelMap.tsx          # Carte Leaflet, marqueurs anti-chevauchement
+│   │   ├── PwaManager.tsx       # Enregistrement SW & bouton d'installation
+│   │   ├── StationCard.tsx      # Carte station classée avec économies
+│   │   └── VehicleDrawer.tsx    # Modale véhicule & calculateur de plein
+│   └── lib/
+│       ├── cities.ts            # Index local rapide des villes françaises
+│       ├── geo.ts               # Haversine, formatage FR, calcul coûts
+│       ├── types.ts             # Types TypeScript partagés
+│       └── vehicles.ts          # Modèles courants & estimateur réservoir
+├── LICENSE                      # Licence MIT
+└── README.md
+```
+
+---
+
+## Licence
+
+Distribué sous licence **MIT** — voir [LICENSE](./LICENSE).
