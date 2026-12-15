@@ -1,18 +1,21 @@
 "use client";
 
-import { Clock, ExternalLink, MapPin, ShieldCheck, AlertTriangle } from "lucide-react";
+import { AlertTriangle, Clock, MapPin, Navigation, ShieldCheck } from "lucide-react";
 import type { ComputedStationMetrics } from "@/lib/geo";
 import {
   formatDistanceKm,
   formatEuros,
   formatPricePerLiter,
   formatRelativeTimeFr,
+  getGoogleMapsUrl,
+  getWazeUrl,
 } from "@/lib/geo";
 import type { FuelCode } from "@/lib/types";
 
 interface StationCardProps {
   item: ComputedStationMetrics;
   rank: number;
+  isViewportCheapest: boolean;
   maxTankCost: number;
   litersToFill: number;
   activeFuel: FuelCode;
@@ -24,6 +27,7 @@ interface StationCardProps {
 export default function StationCard({
   item,
   rank,
+  isViewportCheapest,
   maxTankCost,
   litersToFill,
   activeFuel,
@@ -31,17 +35,27 @@ export default function StationCard({
   isSelected,
   onSelect,
 }: StationCardProps) {
-  const { station, pricePerLiter, updatedAt, ruptureTemp, tankCost, detourCost, totalRealCost, tier } =
-    item;
+  const {
+    station,
+    pricePerLiter,
+    updatedAt,
+    ruptureTemp,
+    tankCost,
+    detourCost,
+    totalRealCost,
+    tier,
+  } = item;
 
   const freshness = formatRelativeTimeFr(updatedAt);
   const savingsVsMax = Math.max(0, maxTankCost - tankCost);
-  const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${station.lat},${station.lon}`;
+  const gmapsUrl = getGoogleMapsUrl(station.lat, station.lon);
+  const wazeUrl = getWazeUrl(station.lat, station.lon);
+  const displayTier = isViewportCheapest ? "best" : tier;
 
   return (
     <article
       className={`station-card ${isSelected ? "is-selected" : ""} ${
-        rank === 1 ? "is-winner" : ""
+        isViewportCheapest || rank === 1 ? "is-winner" : ""
       }`}
       onClick={onSelect}
       tabIndex={0}
@@ -55,9 +69,9 @@ export default function StationCard({
       <div className="station-card-top">
         <div className="station-identity">
           <div className="station-badges-row">
-            <span className={`rank-badge tier-${tier}`}>
+            <span className={`rank-badge tier-${displayTier}`}>
               #{rank}
-              {rank === 1 ? " Moins chère" : ""}
+              {isViewportCheapest ? " ★ Moins chère" : rank === 1 ? " Moins chère" : ""}
             </span>
             {station.brand && <span className="brand-chip">{station.brand}</span>}
             {station.is24h && <span className="meta-chip">24h/24</span>}
@@ -74,7 +88,7 @@ export default function StationCard({
         </div>
 
         <div className="station-pricing">
-          <div className={`price-liter tier-${tier}`}>
+          <div className={`price-liter tier-${displayTier}`}>
             {formatPricePerLiter(pricePerLiter)}
           </div>
           <div className="tank-total">
@@ -96,13 +110,18 @@ export default function StationCard({
               trajet +{formatEuros(detourCost)}
             </span>
           )}
-          <span className={`freshness-chip ${freshness.isStale ? "stale" : "fresh"}`}>
+          <span
+            className={`freshness-chip ${freshness.isStale ? "stale" : "fresh"}`}
+            title={`Dernière mise à jour : ${freshness.exactLabel}`}
+          >
             <Clock size={11} />
-            {freshness.label}
+            <span>
+              Maj {freshness.exactLabel} ({freshness.label})
+            </span>
           </span>
           {ruptureTemp && (
             <span className="rupture-chip">
-              <AlertTriangle size={11} /> Rupture signalée ({activeFuel})
+              <AlertTriangle size={11} /> Rupture ({activeFuel})
             </span>
           )}
         </div>
@@ -113,17 +132,29 @@ export default function StationCard({
               <ShieldCheck size={12} /> -{formatEuros(savingsVsMax)}
             </span>
           )}
-          <a
-            href={gmapsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="route-link"
-            onClick={(e) => e.stopPropagation()}
-            aria-label={`Itinéraire vers ${station.name}`}
-          >
-            <span>Y aller</span>
-            <ExternalLink size={12} />
-          </a>
+          <div className="route-links-group">
+            <a
+              href={gmapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="route-link"
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`Itinéraire Google Maps vers ${station.name}`}
+            >
+              <Navigation size={11} />
+              <span>Maps</span>
+            </a>
+            <a
+              href={wazeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="route-link waze"
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`Itinéraire Waze vers ${station.name}`}
+            >
+              <span>Waze</span>
+            </a>
+          </div>
         </div>
       </div>
     </article>

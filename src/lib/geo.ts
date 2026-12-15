@@ -1,6 +1,7 @@
 import type { FuelCode, Station } from "./types";
 
 const EARTH_RADIUS_KM = 6371;
+const STALE_THRESHOLD_MS = 72 * 60 * 60 * 1000; // 72 heures (3 jours)
 
 export function haversineKm(
   lat1: number,
@@ -35,36 +36,63 @@ export function formatDistanceKm(km: number): string {
 
 export function formatRelativeTimeFr(isoDate: string | null): {
   label: string;
+  exactLabel: string;
   isStale: boolean;
 } {
-  if (!isoDate) return { label: "Date inconnue", isStale: true };
+  if (!isoDate) {
+    return { label: "Date inconnue", exactLabel: "Date inconnue", isStale: true };
+  }
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) {
-    return { label: "Date inconnue", isStale: true };
+    return { label: "Date inconnue", exactLabel: "Date inconnue", isStale: true };
   }
 
-  const diffMs = Date.now() - date.getTime();
-  const diffMin = Math.max(0, Math.floor(diffMs / 60000));
+  const exactLabel = new Intl.DateTimeFormat("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Paris",
+  })
+    .format(date)
+    .replace(",", " à");
+
+  const diffMs = Math.max(0, Date.now() - date.getTime());
+  const isStale = diffMs > STALE_THRESHOLD_MS;
+  const diffMin = Math.floor(diffMs / 60000);
   const diffHours = Math.floor(diffMin / 60);
   const diffDays = Math.floor(diffHours / 24);
 
-  if (diffMin < 2) return { label: "À l'instant", isStale: false };
-  if (diffMin < 60) return { label: `Il y a ${diffMin} min`, isStale: false };
-  if (diffHours < 24) return { label: `Il y a ${diffHours} h`, isStale: false };
-  if (diffDays === 1) return { label: "Hier", isStale: false };
-  if (diffDays <= 4) return { label: `Il y a ${diffDays} j`, isStale: false };
-  return { label: `Il y a ${diffDays} j`, isStale: true };
+  let label: string;
+  if (diffMin < 2) label = "À l'instant";
+  else if (diffMin < 60) label = `Il y a ${diffMin} min`;
+  else if (diffHours < 24) label = `Il y a ${diffHours} h`;
+  else if (diffDays === 1) label = "Hier";
+  else label = `Il y a ${diffDays} j`;
+
+  return { label, exactLabel, isStale };
 }
+
+export function getGoogleMapsUrl(lat: number, lon: number): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
+}
+
+export function getWazeUrl(lat: number, lon: number): string {
+  return `https://waze.com/ul?ll=${lat},${lon}&navigate=yes`;
+}
+
+export type PriceTier = "cheap" | "mid" | "high";
 
 export interface ComputedStationMetrics {
   station: Station;
   pricePerLiter: number;
   updatedAt: string | null;
+  isStale: boolean;
   ruptureTemp: boolean;
   tankCost: number;
   detourCost: number;
   totalRealCost: number;
-  tier: "cheap" | "mid" | "high";
+  tier: PriceTier;
 }
 
 export function computeStationMetrics(
@@ -81,26 +109,35 @@ export function computeStationMetrics(
   if (valid.length === 0) return [];
 
   const prices = valid.map((s) => s.fuels[fuel]!.price).sort((a, b) => a - b);
-  const p25 = prices[Math.floor(prices.length * 0.25)] ?? prices[0];
+  const p30 = prices[Math.floor(prices.length * 0.3)] ?? prices[0];
   const p75 = prices[Math.floor(prices.length * 0.75)] ?? prices[prices.length - 1];
 
   return valid.map((station) => {
     const info = station.fuels[fuel]!;
     const pricePerLiter = info.price;
+    const { isStale } = formatRelativeTimeFr(info.updatedAt);
     const tankCost = pricePerLiter * litersToFill;
-    // Coût aller-retour du détour en litres consommés × prix/L
     const detourLiters = ((station.distanceKm * 2) / 100) * consumptionL100;
     const detourCost = detourLiters * pricePerLiter;
     const totalRealCost = tankCost + detourCost;
 
-    let tier: "cheap" | "mid" | "high" = "mid";
-    if (pricePerLiter <= p25) tier = "cheap";
-    else if (pricePerLiter >= p75 && p75 > p25) tier = "high";
+    // Code couleur :
+    // - Si la dernière maj date (> 72h) -> jaune ("mid") même si le prix est bas
+    // - Sinon : vert ("cheap") <= p30, rouge ("high") >= p75, jaune ("mid") entre les deux
+    let tier: PriceTier = "mid";
+    if (isStale) {
+      tier = pricePerLiter >= p75 && p75 > p30 ? "high" : "mid";
+    } else if (pricePerLiter <= p30) {
+      tier = "cheap";
+    } else if (pricePerLiter >= p75 && p75 > p30) {
+      tier = "high";
+    }
 
     return {
       station,
       pricePerLiter,
       updatedAt: info.updatedAt,
+      isStale,
       ruptureTemp: info.ruptureTemp,
       tankCost,
       detourCost,

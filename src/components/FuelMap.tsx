@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Compass, Layers } from "lucide-react";
@@ -10,6 +10,8 @@ import {
   formatEuros,
   formatPricePerLiter,
   formatRelativeTimeFr,
+  getGoogleMapsUrl,
+  getWazeUrl,
 } from "@/lib/geo";
 import type { FuelCode } from "@/lib/types";
 
@@ -23,9 +25,17 @@ interface FuelMapProps {
   theme: "light" | "dark";
   onSelectStation: (id: number) => void;
   onSearchArea: (lat: number, lon: number) => void;
+  onViewportCheapestChange?: (id: number | null) => void;
 }
 
 type BaseLayerKind = "osm" | "ign";
+
+interface MapBoundsSnapshot {
+  north: number;
+  south: number;
+  east: number;
+  west: number;
+}
 
 export default function FuelMap({
   center,
@@ -37,6 +47,7 @@ export default function FuelMap({
   theme,
   onSelectStation,
   onSearchArea,
+  onViewportCheapestChange,
 }: FuelMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -48,6 +59,7 @@ export default function FuelMap({
 
   const [baseLayer, setBaseLayer] = useState<BaseLayerKind>("osm");
   const [zoomLevel, setZoomLevel] = useState<number>(12);
+  const [bounds, setBounds] = useState<MapBoundsSnapshot | null>(null);
   const [movedCenter, setMovedCenter] = useState<{ lat: number; lon: number } | null>(
     null
   );
@@ -80,11 +92,25 @@ export default function FuelMap({
     centerLayerRef.current = centerLayer;
     markersLayerRef.current = markersLayer;
 
+    const syncViewport = () => {
+      const b = map.getBounds();
+      setBounds({
+        north: b.getNorth(),
+        south: b.getSouth(),
+        east: b.getEast(),
+        west: b.getWest(),
+      });
+    };
+
+    syncViewport();
+
     map.on("zoomend", () => {
       setZoomLevel(map.getZoom());
+      syncViewport();
     });
 
     map.on("moveend", () => {
+      syncViewport();
       if (isProgrammaticMoveRef.current) {
         isProgrammaticMoveRef.current = false;
         return;
@@ -166,6 +192,38 @@ export default function FuelMap({
     map.flyTo([center.lat, center.lon], targetZoom, { duration: 0.6 });
   }, [center.lat, center.lon, radiusKm]);
 
+  // Station la moins chère dans le viewport actuel (en priorisant les prix récents)
+  const viewportCheapestId = useMemo(() => {
+    if (items.length === 0) return null;
+    const visible = bounds
+      ? items.filter(
+          ({ station }) =>
+            station.lat <= bounds.north &&
+            station.lat >= bounds.south &&
+            station.lon <= bounds.east &&
+            station.lon >= bounds.west
+        )
+      : items;
+
+    const pool = visible.length > 0 ? visible : items;
+    const freshPool = pool.filter((i) => !i.isStale);
+    const targetPool = freshPool.length > 0 ? freshPool : pool;
+
+    let bestId: number | null = null;
+    let minPrice = Infinity;
+    for (const item of targetPool) {
+      if (item.pricePerLiter < minPrice) {
+        minPrice = item.pricePerLiter;
+        bestId = item.station.id;
+      }
+    }
+    return bestId;
+  }, [items, bounds]);
+
+  useEffect(() => {
+    onViewportCheapestChange?.(viewportCheapestId);
+  }, [viewportCheapestId, onViewportCheapestChange]);
+
   // Mise à jour des marqueurs prix avec anti-chevauchement intelligent selon le zoom
   useEffect(() => {
     const map = mapRef.current;
@@ -175,19 +233,12 @@ export default function FuelMap({
     markersLayer.clearLayers();
     markerByIdRef.current.clear();
 
-    let cheapestId: number | null = null;
-    let minPrice = Infinity;
-    for (const item of items) {
-      if (item.pricePerLiter < minPrice) {
-        minPrice = item.pricePerLiter;
-        cheapestId = item.station.id;
-      }
-    }
-
-    // Priorité d'affichage en pastille complète : station sélectionnée, puis les moins chères
+    // Priorité d'affichage en pastille complète : sélectionnée, moins chère du viewport, puis moins chères
     const ordered = [...items].sort((a, b) => {
       if (a.station.id === selectedStationId) return -1;
       if (b.station.id === selectedStationId) return 1;
+      if (a.station.id === viewportCheapestId) return -1;
+      if (b.station.id === viewportCheapestId) return 1;
       return a.pricePerLiter - b.pricePerLiter;
     });
 
@@ -198,7 +249,8 @@ export default function FuelMap({
     for (const item of ordered) {
       const { station, pricePerLiter, tankCost, tier, updatedAt, ruptureTemp } = item;
       const isSelected = station.id === selectedStationId;
-      const isCheapest = station.id === cheapestId;
+      const isCheapest = station.id === viewportCheapestId;
+      const visualTier = isCheapest ? "best" : tier;
 
       const pt = map.project([station.lat, station.lon], zoomLevel);
       const collides =
@@ -212,7 +264,7 @@ export default function FuelMap({
       if (collides) {
         icon = L.divIcon({
           className: "carbu-price-pill-wrapper",
-          html: `<div class="carbu-dot-marker tier-${tier}" title="${station.name} — ${formatPricePerLiter(
+          html: `<div class="carbu-dot-marker tier-${visualTier}" title="${station.name} — ${formatPricePerLiter(
             pricePerLiter
           )}"></div>`,
           iconSize: [14, 14],
@@ -222,7 +274,7 @@ export default function FuelMap({
         placedPillPoints.push({ x: pt.x, y: pt.y });
         const pillClasses = [
           "carbu-price-pill",
-          `tier-${tier}`,
+          `tier-${visualTier}`,
           isCheapest ? "is-cheapest" : "",
           isSelected ? "is-selected" : "",
           ruptureTemp ? "is-rupture" : "",
@@ -236,8 +288,8 @@ export default function FuelMap({
           html: `<div class="${pillClasses}">${
             isCheapest ? '<span class="pill-crown">★</span>' : ""
           }<span>${priceLabel} €</span></div>`,
-          iconSize: [78, 28],
-          iconAnchor: [39, 14],
+          iconSize: [82, 28],
+          iconAnchor: [41, 14],
         });
       }
 
@@ -246,7 +298,7 @@ export default function FuelMap({
         zIndexOffset: isSelected
           ? 1200
           : isCheapest
-          ? 900
+          ? 950
           : collides
           ? 50
           : tier === "cheap"
@@ -266,8 +318,8 @@ export default function FuelMap({
         })
         .join("");
 
-      const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${station.lat},${station.lon}`;
-      const osmUrl = `https://www.openstreetmap.org/directions?to=${station.lat},${station.lon}`;
+      const gmapsUrl = getGoogleMapsUrl(station.lat, station.lon);
+      const wazeUrl = getWazeUrl(station.lat, station.lon);
 
       const popupHtml = `
         <div class="carbu-popup">
@@ -288,21 +340,21 @@ export default function FuelMap({
             </div>
           </div>
           <div class="popup-meta">
-            <span>Maj : ${freshness.label}</span>
-            ${station.is24h ? "<span>• Automate 24/24</span>" : ""}
+            <span>Maj : ${freshness.exactLabel} (${freshness.label})</span>
+            ${station.is24h ? "<span>• 24h/24</span>" : ""}
             ${station.isHighway ? "<span>• Autoroute</span>" : ""}
           </div>
           <div class="popup-fuels-grid">${allFuelsHtml}</div>
           <div class="popup-actions">
             <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" class="popup-btn primary">Google Maps</a>
-            <a href="${osmUrl}" target="_blank" rel="noopener noreferrer" class="popup-btn secondary">OpenStreetMap</a>
+            <a href="${wazeUrl}" target="_blank" rel="noopener noreferrer" class="popup-btn waze">Waze</a>
           </div>
         </div>
       `;
 
       marker.bindPopup(popupHtml, {
-        maxWidth: 300,
-        minWidth: 250,
+        maxWidth: 305,
+        minWidth: 255,
         className: "carbu-leaflet-popup",
       });
 
@@ -313,16 +365,41 @@ export default function FuelMap({
       marker.addTo(markersLayer);
       markerByIdRef.current.set(station.id, marker);
     }
-  }, [items, selectedStationId, activeFuel, litersToFill, zoomLevel, onSelectStation]);
+  }, [
+    items,
+    selectedStationId,
+    viewportCheapestId,
+    activeFuel,
+    litersToFill,
+    zoomLevel,
+    onSelectStation,
+  ]);
 
-  // Ouvrir la popup quand on clique sur une carte dans la liste
+  // Redimensionner Leaflet quand le conteneur devient visible (bascule mobile Liste <-> Carte)
+  useEffect(() => {
+    const el = containerRef.current;
+    const map = mapRef.current;
+    if (!el || !map || typeof ResizeObserver === "undefined") return;
+
+    const ro = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Ouvrir la popup quand on clique sur une carte dans la liste (desktop)
   useEffect(() => {
     if (!selectedStationId || !mapRef.current) return;
     const marker = markerByIdRef.current.get(selectedStationId);
     if (marker) {
       isProgrammaticMoveRef.current = true;
       mapRef.current.panTo(marker.getLatLng(), { animate: true, duration: 0.35 });
-      marker.openPopup();
+      if (typeof window !== "undefined" && window.innerWidth >= 960) {
+        marker.openPopup();
+      } else {
+        marker.closePopup();
+      }
     }
   }, [selectedStationId]);
 
@@ -363,10 +440,13 @@ export default function FuelMap({
 
       <div className="map-legend">
         <span className="legend-item">
+          <i className="dot best" /> #1 Zone
+        </span>
+        <span className="legend-item">
           <i className="dot cheap" /> Moins chères
         </span>
         <span className="legend-item">
-          <i className="dot mid" /> Moyenne
+          <i className="dot mid" /> Moy. / Ancienne
         </span>
         <span className="legend-item">
           <i className="dot high" /> Plus chères

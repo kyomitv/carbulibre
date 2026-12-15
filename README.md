@@ -9,11 +9,19 @@
 </p>
 
 <p align="center">
+  <a href="https://carbulibre.vercel.app/">
+    <img src="https://img.shields.io/badge/Démo_Live-carbulibre.vercel.app-059669?style=for-the-badge&logo=vercel" alt="Démo Live CarbuLibre" />
+  </a>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/Next.js-16-0f172a?style=flat-square&logo=nextdotjs" alt="Next.js 16" />
   <img src="https://img.shields.io/badge/PWA-Installable-1d4ed8?style=flat-square" alt="PWA Installable" />
   <img src="https://img.shields.io/badge/Open_Data-100%25_Gratuit-059669?style=flat-square" alt="Open Data 100% Gratuit" />
   <img src="https://img.shields.io/badge/Licence-MIT-475569?style=flat-square" alt="Licence MIT" />
 </p>
+
+> **Démo en ligne :** [https://carbulibre.vercel.app/](https://carbulibre.vercel.app/)
 
 ---
 
@@ -30,13 +38,19 @@ CarbuLibre propose une interface **Liquid Glass / Glassmorphism** lisible de jou
 ## Fonctionnalités principales
 
 - **Carte interactive & anti-chevauchement** :
-  - Pastilles de prix colorées par quartile tarifaire (vert = moins chères, ambre = moyenne, rouge = plus chères, `★` pour la station `#1`).
+  - Code couleur clair à 4 niveaux :
+    - **Vert plein (`★`)** : la station la moins chère du viewport actuel.
+    - **Vert** : les stations les moins chères (à jour).
+    - **Jaune** : stations relativement peu chères **ou** dont la dernière mise à jour date (> 72 h).
+    - **Rouge** : les stations les plus chères.
   - Regroupement visuel intelligent selon le niveau de zoom pour garder la carte lisible en zone urbaine dense.
   - Bascule instantanée entre **OpenStreetMap** et **Plan IGN France** (Géoplateforme).
   - Bouton **« Rechercher dans cette zone »** lors du déplacement sur la carte.
-- **Prix officiels en direct** :
+- **Prix officiels en direct & fraîcheur** :
   - Flux gouvernemental mis à jour toutes les 10 minutes (`E10`, `Gazole`, `SP95`, `SP98`, `E85`, `GPLc`).
-  - Indication de la fraîcheur de chaque tarif (`Il y a X min/h`) et signalement des ruptures temporaires.
+  - Affichage de la **date et heure exactes** de la dernière mise à jour (`Maj 15/12 à 11:34 (Il y a 4 h)`) et signalement des ruptures temporaires.
+- **Itinéraire Google Maps & Waze** :
+  - Lancement direct de la navigation vers la station choisie sur **Google Maps** ou **Waze** depuis la liste, la popup carte ou la barre mobile.
 - **Sélecteur de voiture & Calculateur de plein** :
   - Recherche de véhicule connectée à l'API ouverte **ADEME Car Labelling** (+ base de modèles populaires français).
   - Estimation automatique du carburant compatible, de la capacité du réservoir (20–90 L) et de la consommation mixte.
@@ -44,8 +58,8 @@ CarbuLibre propose une interface **Liquid Glass / Glassmorphism** lisible de jou
   - **Calcul du coût réel avec détour aller-retour** : permet de comparer si une station légèrement moins chère mais plus éloignée reste vraiment rentable.
 - **Recherche d'adresse & GPS** :
   - Géolocalisation navigateur (*« Autour de moi »*) et autocomplétion des villes/codes postaux/adresses via la **Géoplateforme IGN**.
-- **PWA Installable** :
-  - Manifeste Web App, icônes dédiées (`192px`, `512px`, `apple-touch-icon`), Service Worker léger et sauvegarde locale des préférences (`localStorage`).
+- **PWA Installable & Mobile-first** :
+  - Manifeste Web App, icônes dédiées (`192px`, `512px`, `apple-touch-icon`), Service Worker léger, sauvegarde locale (`localStorage`) et ergonomie mobile dédiée (bottom-sheet, vue Liste/Carte).
 
 ---
 

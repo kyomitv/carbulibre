@@ -4,7 +4,6 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Car,
-  ChevronRight,
   Clock,
   Fuel,
   Info,
@@ -25,6 +24,8 @@ import {
   formatEuros,
   formatPricePerLiter,
   formatRelativeTimeFr,
+  getGoogleMapsUrl,
+  getWazeUrl,
 } from "@/lib/geo";
 import {
   FUEL_OPTIONS,
@@ -92,6 +93,7 @@ export default function CarbuLibreApp() {
   const [loadingStations, setLoadingStations] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedStationId, setSelectedStationId] = useState<number | null>(null);
+  const [viewportCheapestId, setViewportCheapestId] = useState<number | null>(null);
 
   // Recherche adresse IGN
   const [addressQuery, setAddressQuery] = useState<string>("");
@@ -678,6 +680,10 @@ export default function CarbuLibreApp() {
                   key={item.station.id}
                   item={item}
                   rank={index + 1}
+                  isViewportCheapest={
+                    item.station.id ===
+                    (viewportCheapestId ?? computedItems[0]?.station.id)
+                  }
                   maxTankCost={stats?.maxTankCost ?? item.tankCost}
                   litersToFill={litersToFill}
                   activeFuel={activeFuel}
@@ -720,6 +726,7 @@ export default function CarbuLibreApp() {
             litersToFill={litersToFill}
             theme={theme}
             onSelectStation={setSelectedStationId}
+            onViewportCheapestChange={setViewportCheapestId}
             onSearchArea={(lat, lon) =>
               setCenter({ lat, lon, label: "Zone personnalisée" })
             }
@@ -738,22 +745,39 @@ export default function CarbuLibreApp() {
                 <span className="toast-sub">
                   {formatDistanceKm(selectedItem.station.distanceKm)} ·{" "}
                   <Clock size={11} />{" "}
-                  {formatRelativeTimeFr(selectedItem.updatedAt).label}
+                  {formatRelativeTimeFr(selectedItem.updatedAt).exactLabel}
                 </span>
               </div>
               <div className="toast-price">
                 <strong>{formatPricePerLiter(selectedItem.pricePerLiter)}</strong>
                 <span>{formatEuros(selectedItem.tankCost)} le plein</span>
               </div>
-              <a
-                href={`https://www.google.com/maps/dir/?api=1&destination=${selectedItem.station.lat},${selectedItem.station.lon}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="toast-go"
-                aria-label="Ouvrir l'itinéraire"
-              >
-                <ChevronRight size={18} />
-              </a>
+              <div className="toast-actions">
+                <a
+                  href={getGoogleMapsUrl(
+                    selectedItem.station.lat,
+                    selectedItem.station.lon
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="toast-go"
+                  aria-label="Ouvrir dans Google Maps"
+                >
+                  Maps
+                </a>
+                <a
+                  href={getWazeUrl(
+                    selectedItem.station.lat,
+                    selectedItem.station.lon
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="toast-go waze"
+                  aria-label="Ouvrir dans Waze"
+                >
+                  Waze
+                </a>
+              </div>
             </div>
           )}
         </section>
