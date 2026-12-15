@@ -2017,7 +2017,7 @@ select {
   }
 
   .map-legend {
-    bottom: 86px;
+    bottom: 104px;
     left: 10px;
     right: 58px;
     width: fit-content;

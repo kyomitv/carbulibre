@@ -93,6 +93,8 @@ export default function FuelMap({
     markersLayerRef.current = markersLayer;
 
     const syncViewport = () => {
+      const size = map.getSize();
+      if (size.x === 0 || size.y === 0) return;
       const b = map.getBounds();
       setBounds({
         north: b.getNorth(),
@@ -189,7 +191,9 @@ export default function FuelMap({
     const targetZoom =
       radiusKm <= 5 ? 13 : radiusKm <= 10 ? 12 : radiusKm <= 20 ? 11 : 10;
     isProgrammaticMoveRef.current = true;
-    map.flyTo([center.lat, center.lon], targetZoom, { duration: 0.6 });
+    const el = containerRef.current;
+    const hasSize = Boolean(el && el.clientWidth > 0 && el.clientHeight > 0);
+    map.setView([center.lat, center.lon], targetZoom, { animate: hasSize });
   }, [center.lat, center.lon, radiusKm]);
 
   // Station la moins chère dans le viewport actuel (en priorisant les prix récents)
@@ -382,7 +386,17 @@ export default function FuelMap({
     if (!el || !map || typeof ResizeObserver === "undefined") return;
 
     const ro = new ResizeObserver(() => {
+      const size = map.getSize();
       map.invalidateSize({ animate: false });
+      if (size.x > 0 && size.y > 0) {
+        const b = map.getBounds();
+        setBounds({
+          north: b.getNorth(),
+          south: b.getSouth(),
+          east: b.getEast(),
+          west: b.getWest(),
+        });
+      }
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -391,10 +405,16 @@ export default function FuelMap({
   // Ouvrir la popup quand on clique sur une carte dans la liste (desktop)
   useEffect(() => {
     if (!selectedStationId || !mapRef.current) return;
+    const map = mapRef.current;
     const marker = markerByIdRef.current.get(selectedStationId);
     if (marker) {
+      const size = map.getSize();
       isProgrammaticMoveRef.current = true;
-      mapRef.current.panTo(marker.getLatLng(), { animate: true, duration: 0.35 });
+      if (size.x === 0 || size.y === 0) {
+        map.setView(marker.getLatLng(), map.getZoom(), { animate: false });
+      } else {
+        map.panTo(marker.getLatLng(), { animate: true, duration: 0.35 });
+      }
       if (typeof window !== "undefined" && window.innerWidth >= 960) {
         marker.openPopup();
       } else {
