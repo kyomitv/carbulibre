@@ -106,7 +106,7 @@ export default function RootLayout({
       <body>
         {children}
         <Script
-          src="https://www.googletagmanager.com/gtm.js?id=GTM-MDGJ8ZTQ"
+          src="https://www.googletagmanager.com/gtm.js?id=GTM-WKNL5D27"
           strategy="afterInteractive"
         />
         <Script id="google-analytics-init" strategy="afterInteractive">
@@ -114,7 +114,7 @@ export default function RootLayout({
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());
-            gtag('config', 'GTM-MDGJ8ZTQ');
+            gtag('config', 'GTM-WKNL5D27');
           `}
         </Script>
       </body>
