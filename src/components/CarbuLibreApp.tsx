@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Car,
@@ -17,7 +18,8 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { searchLocalCities } from "@/lib/cities";
+import { FRENCH_CITIES, searchLocalCities } from "@/lib/cities";
+import { FAQ_ITEMS } from "@/lib/seo-schema";
 import {
   computeStationMetrics,
   formatDistanceKm,
@@ -78,10 +80,24 @@ interface SavedPrefs {
   vehicle: VehicleProfile | null;
 }
 
-export default function CarbuLibreApp() {
+interface CarbuLibreAppProps {
+  initialCenter?: SavedLocation;
+  initialData?: StationsApiResponse | null;
+  headingTitle?: string;
+  ignoreSavedLocation?: boolean;
+}
+
+export default function CarbuLibreApp({
+  initialCenter,
+  initialData,
+  headingTitle,
+  ignoreSavedLocation = false,
+}: CarbuLibreAppProps = {}) {
+  const effectiveInitialCenter = initialCenter ?? DEFAULT_CENTER;
+
   const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [center, setCenter] = useState(DEFAULT_CENTER);
-  const [radiusKm, setRadiusKm] = useState<number>(10);
+  const [center, setCenter] = useState<SavedLocation>(effectiveInitialCenter);
+  const [radiusKm, setRadiusKm] = useState<number>(initialData?.radiusKm ?? 10);
   const [activeFuel, setActiveFuel] = useState<FuelCode>("E10");
   const [sortMode, setSortMode] = useState<SortMode>("price");
   const [only24h, setOnly24h] = useState<boolean>(false);
@@ -94,11 +110,13 @@ export default function CarbuLibreApp() {
   const [includeDetour, setIncludeDetour] = useState<boolean>(false);
   const [isVehicleDrawerOpen, setIsVehicleDrawerOpen] = useState<boolean>(false);
 
-  // Données stations
-  const [stations, setStations] = useState<Station[]>([]);
-  const [sources, setSources] = useState<string[]>([]);
-  const [fetchedAt, setFetchedAt] = useState<string | null>(null);
-  const [loadingStations, setLoadingStations] = useState<boolean>(true);
+  // Données stations (hydratées depuis le SSR si présentes)
+  const [stations, setStations] = useState<Station[]>(initialData?.stations ?? []);
+  const [sources, setSources] = useState<string[]>(initialData?.sources ?? []);
+  const [fetchedAt, setFetchedAt] = useState<string | null>(
+    initialData?.fetchedAt ?? null
+  );
+  const [loadingStations, setLoadingStations] = useState<boolean>(!initialData);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedStationId, setSelectedStationId] = useState<number | null>(null);
   const [viewportCheapestId, setViewportCheapestId] = useState<number | null>(null);
@@ -116,6 +134,7 @@ export default function CarbuLibreApp() {
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const suppressSuggestRef = useRef<boolean>(false);
   const hasHydratedStorageRef = useRef<boolean>(false);
+  const skipInitialFetchRef = useRef<boolean>(Boolean(initialData));
 
   // Charger le thème, le profil auto et la localisation sauvegardés
   useEffect(() => {
@@ -133,23 +152,25 @@ export default function CarbuLibreApp() {
           document.documentElement.setAttribute("data-theme", "dark");
         }
 
-        const rawLocation = localStorage.getItem(LOCATION_STORAGE_KEY);
-        if (rawLocation) {
-          const parsedLoc = JSON.parse(rawLocation) as Partial<SavedLocation>;
-          if (
-            typeof parsedLoc.lat === "number" &&
-            typeof parsedLoc.lon === "number" &&
-            !Number.isNaN(parsedLoc.lat) &&
-            !Number.isNaN(parsedLoc.lon)
-          ) {
-            setCenter({
-              lat: parsedLoc.lat,
-              lon: parsedLoc.lon,
-              label:
-                typeof parsedLoc.label === "string" && parsedLoc.label.trim()
-                  ? parsedLoc.label
-                  : "Position sauvegardée",
-            });
+        if (!ignoreSavedLocation) {
+          const rawLocation = localStorage.getItem(LOCATION_STORAGE_KEY);
+          if (rawLocation) {
+            const parsedLoc = JSON.parse(rawLocation) as Partial<SavedLocation>;
+            if (
+              typeof parsedLoc.lat === "number" &&
+              typeof parsedLoc.lon === "number" &&
+              !Number.isNaN(parsedLoc.lat) &&
+              !Number.isNaN(parsedLoc.lon)
+            ) {
+              setCenter({
+                lat: parsedLoc.lat,
+                lon: parsedLoc.lon,
+                label:
+                  typeof parsedLoc.label === "string" && parsedLoc.label.trim()
+                    ? parsedLoc.label
+                    : "Position sauvegardée",
+              });
+            }
           }
         }
 
@@ -174,7 +195,7 @@ export default function CarbuLibreApp() {
         hasHydratedStorageRef.current = true;
       }
     });
-  }, []);
+  }, [ignoreSavedLocation]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
@@ -189,9 +210,9 @@ export default function CarbuLibreApp() {
     });
   }, []);
 
-  // Sauvegarder la localisation (après hydratation initiale)
+  // Sauvegarder la localisation (après hydratation initiale, sauf sur page ville dédiée)
   useEffect(() => {
-    if (!hasHydratedStorageRef.current) return;
+    if (!hasHydratedStorageRef.current || ignoreSavedLocation) return;
     try {
       const loc: SavedLocation = {
         lat: center.lat,
@@ -202,7 +223,7 @@ export default function CarbuLibreApp() {
     } catch {
       // Ignore storage errors
     }
-  }, [center]);
+  }, [center, ignoreSavedLocation]);
 
   // Sauvegarder le profil auto et les préférences (après hydratation initiale)
   useEffect(() => {
@@ -277,6 +298,18 @@ export default function CarbuLibreApp() {
   );
 
   useEffect(() => {
+    if (
+      skipInitialFetchRef.current &&
+      initialData &&
+      center.lat === initialData.center.lat &&
+      center.lon === initialData.center.lon &&
+      radiusKm === initialData.radiusKm
+    ) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
+    skipInitialFetchRef.current = false;
+
     let cancelled = false;
     const timer = setTimeout(() => {
       if (!cancelled) {
@@ -287,7 +320,7 @@ export default function CarbuLibreApp() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [center.lat, center.lon, radiusKm, loadStations]);
+  }, [center.lat, center.lon, radiusKm, loadStations, initialData]);
 
   // Autocomplétion IGN Géoplateforme + fallback villes françaises
   useEffect(() => {
@@ -421,7 +454,9 @@ export default function CarbuLibreApp() {
             </div>
             <div>
               <div className="brand-title-line">
-                <h1>CarbuLibre</h1>
+                <Link href="/" className="brand-name-link">
+                  CarbuLibre
+                </Link>
                 <span className="open-pill">Open Data</span>
               </div>
               <p className="brand-subtitle">
@@ -666,6 +701,10 @@ export default function CarbuLibreApp() {
           }`}
           aria-label="Stations-service classées par prix"
         >
+          <h1 className="panel-seo-title">
+            {headingTitle ?? `Stations-service les moins chères — ${center.label}`}
+          </h1>
+
           {stats && (
             <div className="summary-strip">
               <div className="summary-stat">
@@ -750,6 +789,32 @@ export default function CarbuLibreApp() {
               ))}
             </div>
           )}
+
+          <section className="seo-info-section" aria-label="Informations et villes">
+            <h2 className="seo-section-heading">Questions fréquentes</h2>
+            <div className="faq-list">
+              {FAQ_ITEMS.map((item) => (
+                <details key={item.question} className="faq-item">
+                  <summary>{item.question}</summary>
+                  <p>{item.answer}</p>
+                </details>
+              ))}
+            </div>
+
+            <h2 className="seo-section-heading">Prix des carburants par ville</h2>
+            <nav className="city-links-grid" aria-label="Grandes villes de France">
+              {FRENCH_CITIES.slice(0, 16).map((c) => (
+                <Link
+                  key={c.slug}
+                  href={`/ville/${c.slug}`}
+                  prefetch={false}
+                  className="city-seo-pill"
+                >
+                  {c.city}
+                </Link>
+              ))}
+            </nav>
+          </section>
 
           {fetchedAt && (
             <footer className="panel-footer">
