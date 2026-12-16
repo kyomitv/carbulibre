@@ -57,7 +57,14 @@ const DEFAULT_CENTER = {
 };
 
 const STORAGE_KEY = "carbulibre_prefs_v1";
+const LOCATION_STORAGE_KEY = "carbulibre_location_v1";
 const THEME_STORAGE_KEY = "carbulibre_theme_v1";
+
+interface SavedLocation {
+  lat: number;
+  lon: number;
+  label: string;
+}
 
 interface SavedPrefs {
   fuel: FuelCode;
@@ -67,6 +74,7 @@ interface SavedPrefs {
   includeDetour: boolean;
   radiusKm: number;
   sortMode: SortMode;
+  only24h: boolean;
   vehicle: VehicleProfile | null;
 }
 
@@ -107,8 +115,9 @@ export default function CarbuLibreApp() {
 
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const suppressSuggestRef = useRef<boolean>(false);
+  const hasHydratedStorageRef = useRef<boolean>(false);
 
-  // Charger les préférences et le thème sauvegardés
+  // Charger le thème, le profil auto et la localisation sauvegardés
   useEffect(() => {
     Promise.resolve().then(() => {
       try {
@@ -124,21 +133,45 @@ export default function CarbuLibreApp() {
           document.documentElement.setAttribute("data-theme", "dark");
         }
 
+        const rawLocation = localStorage.getItem(LOCATION_STORAGE_KEY);
+        if (rawLocation) {
+          const parsedLoc = JSON.parse(rawLocation) as Partial<SavedLocation>;
+          if (
+            typeof parsedLoc.lat === "number" &&
+            typeof parsedLoc.lon === "number" &&
+            !Number.isNaN(parsedLoc.lat) &&
+            !Number.isNaN(parsedLoc.lon)
+          ) {
+            setCenter({
+              lat: parsedLoc.lat,
+              lon: parsedLoc.lon,
+              label:
+                typeof parsedLoc.label === "string" && parsedLoc.label.trim()
+                  ? parsedLoc.label
+                  : "Position sauvegardée",
+            });
+          }
+        }
+
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return;
-        const parsed = JSON.parse(raw) as Partial<SavedPrefs>;
-        if (parsed.fuel) setActiveFuel(parsed.fuel);
-        if (typeof parsed.tankLiters === "number") setTankLiters(parsed.tankLiters);
-        if (typeof parsed.fillPercent === "number") setFillPercent(parsed.fillPercent);
-        if (typeof parsed.consumptionL100 === "number")
-          setConsumptionL100(parsed.consumptionL100);
-        if (typeof parsed.includeDetour === "boolean")
-          setIncludeDetour(parsed.includeDetour);
-        if (typeof parsed.radiusKm === "number") setRadiusKm(parsed.radiusKm);
-        if (parsed.sortMode) setSortMode(parsed.sortMode);
-        if (parsed.vehicle !== undefined) setSelectedVehicle(parsed.vehicle);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<SavedPrefs>;
+          if (parsed.fuel) setActiveFuel(parsed.fuel);
+          if (typeof parsed.tankLiters === "number") setTankLiters(parsed.tankLiters);
+          if (typeof parsed.fillPercent === "number") setFillPercent(parsed.fillPercent);
+          if (typeof parsed.consumptionL100 === "number")
+            setConsumptionL100(parsed.consumptionL100);
+          if (typeof parsed.includeDetour === "boolean")
+            setIncludeDetour(parsed.includeDetour);
+          if (typeof parsed.radiusKm === "number") setRadiusKm(parsed.radiusKm);
+          if (parsed.sortMode) setSortMode(parsed.sortMode);
+          if (typeof parsed.only24h === "boolean") setOnly24h(parsed.only24h);
+          if (parsed.vehicle !== undefined) setSelectedVehicle(parsed.vehicle);
+        }
       } catch {
         // Ignore storage errors
+      } finally {
+        hasHydratedStorageRef.current = true;
       }
     });
   }, []);
@@ -156,8 +189,24 @@ export default function CarbuLibreApp() {
     });
   }, []);
 
-  // Sauvegarder les préférences
+  // Sauvegarder la localisation (après hydratation initiale)
   useEffect(() => {
+    if (!hasHydratedStorageRef.current) return;
+    try {
+      const loc: SavedLocation = {
+        lat: center.lat,
+        lon: center.lon,
+        label: center.label,
+      };
+      localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(loc));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [center]);
+
+  // Sauvegarder le profil auto et les préférences (après hydratation initiale)
+  useEffect(() => {
+    if (!hasHydratedStorageRef.current) return;
     try {
       const prefs: SavedPrefs = {
         fuel: activeFuel,
@@ -167,6 +216,7 @@ export default function CarbuLibreApp() {
         includeDetour,
         radiusKm,
         sortMode,
+        only24h,
         vehicle: selectedVehicle,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
@@ -181,6 +231,7 @@ export default function CarbuLibreApp() {
     includeDetour,
     radiusKm,
     sortMode,
+    only24h,
     selectedVehicle,
   ]);
 
