@@ -1,7 +1,7 @@
 import type { FrenchCity } from "./cities";
 import type { Station } from "./types";
 
-const SITE_URL = "https://carbulibre.vercel.app";
+const SITE_URL = "https://carbulibre.simonpb.fr";
 
 export const FAQ_ITEMS = [
   {

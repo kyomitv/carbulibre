@@ -81,12 +81,36 @@ export function getWazeUrl(lat: number, lon: number): string {
   return `https://waze.com/ul?ll=${lat},${lon}&navigate=yes`;
 }
 
+export function formatPriceDelta(delta: number | null | undefined): {
+  text: string;
+  direction: "up" | "down" | "flat";
+} | null {
+  if (typeof delta !== "number" || Number.isNaN(delta)) return null;
+  if (delta >= 0.001) {
+    return {
+      text: `+${delta.toFixed(3).replace(".", ",")} € vs hier`,
+      direction: "up",
+    };
+  }
+  if (delta <= -0.001) {
+    return {
+      text: `${delta.toFixed(3).replace(".", ",")} € vs hier`,
+      direction: "down",
+    };
+  }
+  return {
+    text: "Stable vs hier",
+    direction: "flat",
+  };
+}
+
 export type PriceTier = "cheap" | "mid" | "high";
 
 export interface ComputedStationMetrics {
   station: Station;
   pricePerLiter: number;
   updatedAt: string | null;
+  deltaYesterday: number | null;
   isStale: boolean;
   ruptureTemp: boolean;
   tankCost: number;
@@ -137,6 +161,7 @@ export function computeStationMetrics(
       station,
       pricePerLiter,
       updatedAt: info.updatedAt,
+      deltaYesterday: info.deltaYesterday ?? null,
       isStale,
       ruptureTemp: info.ruptureTemp,
       tankCost,

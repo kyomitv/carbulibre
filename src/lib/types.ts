@@ -21,6 +21,7 @@ export interface FuelPriceInfo {
   price: number;
   updatedAt: string | null;
   ruptureTemp: boolean;
+  deltaYesterday?: number | null;
 }
 
 export interface Station {

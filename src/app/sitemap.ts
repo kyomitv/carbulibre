@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { FRENCH_CITIES } from "@/lib/cities";
 
-const BASE_URL = "https://carbulibre.vercel.app";
+const BASE_URL = "https://carbulibre.simonpb.fr";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date();

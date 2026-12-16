@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://carbulibre.vercel.app/">
-    <img src="https://img.shields.io/badge/Démo_Live-carbulibre.vercel.app-059669?style=for-the-badge&logo=vercel" alt="Démo Live CarbuLibre" />
+  <a href="https://carbulibre.simonpb.fr">
+    <img src="https://img.shields.io/badge/Démo_Live-carbulibre.simonpb.fr-059669?style=for-the-badge&logo=vercel" alt="Démo Live CarbuLibre" />
   </a>
 </p>
 
@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/Licence-MIT-475569?style=flat-square" alt="Licence MIT" />
 </p>
 
-> **Démo en ligne :** [https://carbulibre.vercel.app/](https://carbulibre.vercel.app/)
+> **Démo en ligne :** [https://carbulibre.simonpb.fr](https://carbulibre.simonpb.fr)
 
 ---
 

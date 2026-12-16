@@ -38,7 +38,7 @@ export async function generateMetadata({
     openGraph: {
       title: `${title} | CarbuLibre`,
       description,
-      url: `https://carbulibre.vercel.app${canonicalPath}`,
+      url: `https://carbulibre.simonpb.fr${canonicalPath}`,
       type: "website",
       locale: "fr_FR",
       images: [

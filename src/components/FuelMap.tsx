@@ -8,6 +8,7 @@ import type { ComputedStationMetrics } from "@/lib/geo";
 import {
   formatDistanceKm,
   formatEuros,
+  formatPriceDelta,
   formatPricePerLiter,
   formatRelativeTimeFr,
   getGoogleMapsUrl,
@@ -251,7 +252,15 @@ export default function FuelMap({
     const PILL_MIN_DY = 30;
 
     for (const item of ordered) {
-      const { station, pricePerLiter, tankCost, tier, updatedAt, ruptureTemp } = item;
+      const {
+        station,
+        pricePerLiter,
+        tankCost,
+        tier,
+        updatedAt,
+        deltaYesterday,
+        ruptureTemp,
+      } = item;
       const isSelected = station.id === selectedStationId;
       const isCheapest = station.id === viewportCheapestId;
       const visualTier = isCheapest ? "best" : tier;
@@ -311,6 +320,14 @@ export default function FuelMap({
       });
 
       const freshness = formatRelativeTimeFr(updatedAt);
+      const trend = formatPriceDelta(deltaYesterday);
+      const trendHtml =
+        trend && trend.direction !== "flat"
+          ? `<div class="popup-trend ${trend.direction}">${
+              trend.direction === "down" ? "▼" : "▲"
+            } ${trend.text}</div>`
+          : "";
+
       const allFuelsHtml = Object.values(station.fuels)
         .filter(Boolean)
         .map((f) => {
@@ -337,6 +354,7 @@ export default function FuelMap({
             <div>
               <span class="popup-hl-label">${activeFuel}</span>
               <div class="popup-hl-price">${formatPricePerLiter(pricePerLiter)}</div>
+              ${trendHtml}
             </div>
             <div class="popup-hl-right">
               <span class="popup-hl-label">Plein (${litersToFill} L)</span>

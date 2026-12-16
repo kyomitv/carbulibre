@@ -9,7 +9,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/api/"],
       },
     ],
-    sitemap: "https://carbulibre.vercel.app/sitemap.xml",
-    host: "https://carbulibre.vercel.app",
+    sitemap: "https://carbulibre.simonpb.fr/sitemap.xml",
+    host: "https://carbulibre.simonpb.fr",
   };
 }

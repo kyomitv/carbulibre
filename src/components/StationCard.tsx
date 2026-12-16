@@ -1,10 +1,19 @@
 "use client";
 
-import { AlertTriangle, Clock, MapPin, Navigation, ShieldCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  Clock,
+  MapPin,
+  Navigation,
+  ShieldCheck,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import type { ComputedStationMetrics } from "@/lib/geo";
 import {
   formatDistanceKm,
   formatEuros,
+  formatPriceDelta,
   formatPricePerLiter,
   formatRelativeTimeFr,
   getGoogleMapsUrl,
@@ -39,6 +48,7 @@ export default function StationCard({
     station,
     pricePerLiter,
     updatedAt,
+    deltaYesterday,
     ruptureTemp,
     tankCost,
     detourCost,
@@ -47,6 +57,7 @@ export default function StationCard({
   } = item;
 
   const freshness = formatRelativeTimeFr(updatedAt);
+  const trend = formatPriceDelta(deltaYesterday);
   const savingsVsMax = Math.max(0, maxTankCost - tankCost);
   const gmapsUrl = getGoogleMapsUrl(station.lat, station.lon);
   const wazeUrl = getWazeUrl(station.lat, station.lon);
@@ -91,6 +102,16 @@ export default function StationCard({
           <div className={`price-liter tier-${displayTier}`}>
             {formatPricePerLiter(pricePerLiter)}
           </div>
+          {trend && trend.direction !== "flat" && (
+            <div className={`trend-badge ${trend.direction}`}>
+              {trend.direction === "down" ? (
+                <TrendingDown size={11} />
+              ) : (
+                <TrendingUp size={11} />
+              )}
+              <span>{trend.text}</span>
+            </div>
+          )}
           <div className="tank-total">
             <span>{formatEuros(includeDetour ? totalRealCost : tankCost)}</span>
             <small>

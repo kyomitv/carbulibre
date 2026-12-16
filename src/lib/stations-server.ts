@@ -1,5 +1,6 @@
 import { haversineKm } from "./geo";
 import type { FuelCode, FuelPriceInfo, Station, StationsApiResponse } from "./types";
+import { getYesterdayPricesMap } from "./yesterday-prices";
 
 const GOUV_API_BASE =
   "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records";
@@ -162,10 +163,14 @@ export async function fetchStationsAround(
 ): Promise<StationsApiResponse> {
   const radiusKm = Math.min(50, Math.max(1, Number.isNaN(rawRadius) ? 10 : rawRadius));
 
-  const [gouvResult, aazResult] = await Promise.allSettled([
+  const [gouvResult, aazResult, yesterdayResult] = await Promise.allSettled([
     fetchGouvStations(lat, lon, radiusKm),
     fetchAazEnrichment(lat, lon, radiusKm),
+    getYesterdayPricesMap(),
   ]);
+
+  const yesterdayMap =
+    yesterdayResult.status === "fulfilled" ? yesterdayResult.value : new Map();
 
   const sources: string[] = [];
   const aazMap = new Map<number, AazStation>();
@@ -186,6 +191,7 @@ export async function fetchStationsAround(
       .filter((r) => r.geom && typeof r.geom.lat === "number" && typeof r.geom.lon === "number")
       .map((r) => {
         const enriched = aazMap.get(r.id);
+        const ydayFuels = yesterdayMap.get(r.id);
         const brand = enriched?.Brand?.name ?? null;
         const stationName =
           enriched?.name?.trim() ||
@@ -215,11 +221,17 @@ export async function fetchStationsAround(
 
         for (const spec of fuelSpecs) {
           if (typeof spec.price === "number" && spec.price > 0) {
+            const ydayPrice = ydayFuels?.[spec.code];
+            const deltaYesterday =
+              typeof ydayPrice === "number" && ydayPrice > 0
+                ? Number((spec.price - ydayPrice).toFixed(3))
+                : null;
             fuels[spec.code] = {
               code: spec.code,
               price: spec.price,
               updatedAt: spec.maj ?? null,
               ruptureTemp: tempRuptures.has(spec.key),
+              deltaYesterday,
             };
           }
         }
@@ -252,15 +264,22 @@ export async function fetchStationsAround(
           typeof s.Coordinates.longitude === "number"
       )
       .map((s) => {
+        const ydayFuels = yesterdayMap.get(s.id);
         const fuels: Partial<Record<FuelCode, FuelPriceInfo>> = {};
         for (const f of s.Fuels ?? []) {
           const code = mapAazFuelCode(f.shortName);
           if (code && f.Price?.value && f.Price.value > 0) {
+            const ydayPrice = ydayFuels?.[code];
+            const deltaYesterday =
+              typeof ydayPrice === "number" && ydayPrice > 0
+                ? Number((f.Price.value - ydayPrice).toFixed(3))
+                : null;
             fuels[code] = {
               code,
               price: f.Price.value,
               updatedAt: f.Update?.value ?? null,
               ruptureTemp: f.available === false,
+              deltaYesterday,
             };
           }
         }
