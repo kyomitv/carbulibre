@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import Script from "next/script";
 import "./globals.css";
 
 const sans = Plus_Jakarta_Sans({
@@ -102,7 +103,21 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="fr" className={`${sans.variable} ${mono.variable}`}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <Script
+          src="https://www.googletagmanager.com/gtm.js?id=GTM-MDGJ8ZTQ"
+          strategy="afterInteractive"
+        />
+        <Script id="google-analytics-init" strategy="afterInteractive">
+          {`
+            window.dataLayer = window.dataLayer || [];
+            function gtag(){dataLayer.push(arguments);}
+            gtag('js', new Date());
+            gtag('config', 'GTM-MDGJ8ZTQ');
+          `}
+        </Script>
+      </body>
     </html>
   );
 }
