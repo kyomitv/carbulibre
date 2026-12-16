@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import CarbuLibreApp from "@/components/CarbuLibreApp";
-import { FRENCH_CITIES, getCityBySlug } from "@/lib/cities";
+import { FRENCH_CITIES } from "@/lib/cities";
+import { fetchNearbyCommunes, resolveCityBySlug } from "@/lib/communes-server";
 import { buildCityJsonLd } from "@/lib/seo-schema";
 import { fetchStationsAround } from "@/lib/stations-server";
 import type { StationsApiResponse } from "@/lib/types";
@@ -18,10 +19,11 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const city = getCityBySlug(slug);
+  const city = await resolveCityBySlug(slug);
   if (!city) {
     return {
-      title: "Ville introuvable",
+      title: "Commune introuvable",
+      robots: { index: false, follow: false },
     };
   }
 
@@ -65,17 +67,30 @@ export default async function CityFuelPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const city = getCityBySlug(slug);
+  const city = await resolveCityBySlug(slug);
   if (!city) {
     notFound();
   }
 
-  let initialData: StationsApiResponse | null = null;
-  try {
-    initialData = await fetchStationsAround(city.lat, city.lon, 10);
-  } catch {
-    initialData = null;
+  const [stationsResult, nearbyResult] = await Promise.allSettled([
+    fetchStationsAround(city.lat, city.lon, 10),
+    fetchNearbyCommunes(city.department, city.slug, 16),
+  ]);
+
+  let initialData: StationsApiResponse | null =
+    stationsResult.status === "fulfilled" ? stationsResult.value : null;
+
+  // Si aucune station dans les 10 km (zone rurale), élargir automatiquement à 25 km
+  if (initialData && initialData.stations.length === 0) {
+    try {
+      initialData = await fetchStationsAround(city.lat, city.lon, 25);
+    } catch {
+      // Conserver initialData vide
+    }
   }
+
+  const nearbyCities =
+    nearbyResult.status === "fulfilled" ? nearbyResult.value : undefined;
 
   const schemas = buildCityJsonLd(city, initialData?.stations ?? []);
 
@@ -97,6 +112,8 @@ export default async function CityFuelPage({
         initialData={initialData}
         headingTitle={`Stations-service les moins chères à ${city.city} (${city.postcode})`}
         ignoreSavedLocation
+        nearbyCities={nearbyCities}
+        nearbyHeading={`Communes proches (${city.department})`}
       />
     </>
   );

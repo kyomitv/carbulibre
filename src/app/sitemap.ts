@@ -1,16 +1,19 @@
 import type { MetadataRoute } from "next";
-import { FRENCH_CITIES } from "@/lib/cities";
+import { fetchSitemapCommuneSlugs } from "@/lib/communes-server";
 
 const BASE_URL = "https://carbulibre.simonpb.fr";
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const now = new Date();
+export const revalidate = 86400;
 
-  const cityEntries: MetadataRoute.Sitemap = FRENCH_CITIES.map((city) => ({
-    url: `${BASE_URL}/ville/${city.slug}`,
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const now = new Date();
+  const communes = await fetchSitemapCommuneSlugs();
+
+  const cityEntries: MetadataRoute.Sitemap = communes.map((c) => ({
+    url: `${BASE_URL}/ville/${c.slug}`,
     lastModified: now,
-    changeFrequency: "hourly",
-    priority: 0.85,
+    changeFrequency: "daily",
+    priority: c.priority,
   }));
 
   return [

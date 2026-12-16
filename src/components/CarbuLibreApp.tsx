@@ -85,6 +85,8 @@ interface CarbuLibreAppProps {
   initialData?: StationsApiResponse | null;
   headingTitle?: string;
   ignoreSavedLocation?: boolean;
+  nearbyCities?: Array<{ slug: string; city: string }>;
+  nearbyHeading?: string;
 }
 
 export default function CarbuLibreApp({
@@ -92,6 +94,8 @@ export default function CarbuLibreApp({
   initialData,
   headingTitle,
   ignoreSavedLocation = false,
+  nearbyCities,
+  nearbyHeading,
 }: CarbuLibreAppProps = {}) {
   const effectiveInitialCenter = initialCenter ?? DEFAULT_CENTER;
 
@@ -801,9 +805,14 @@ export default function CarbuLibreApp({
               ))}
             </div>
 
-            <h2 className="seo-section-heading">Prix des carburants par ville</h2>
-            <nav className="city-links-grid" aria-label="Grandes villes de France">
-              {FRENCH_CITIES.slice(0, 16).map((c) => (
+            <h2 className="seo-section-heading">
+              {nearbyHeading ?? "Prix des carburants par ville"}
+            </h2>
+            <nav className="city-links-grid" aria-label="Communes à proximité">
+              {(
+                nearbyCities ??
+                FRENCH_CITIES.slice(0, 16).map((c) => ({ slug: c.slug, city: c.city }))
+              ).map((c) => (
                 <Link
                   key={c.slug}
                   href={`/ville/${c.slug}`}
