@@ -2,9 +2,10 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Car,
+  Coffee,
   Fuel,
   Info,
   List,
@@ -801,26 +802,58 @@ export default function CarbuLibreApp({
           {!loadingStations && computedItems.length > 0 && (
             <div className="stations-list">
               {computedItems.map((item, index) => (
-                <StationCard
-                  key={item.station.id}
-                  item={item}
-                  rank={index + 1}
-                  isViewportCheapest={
-                    item.station.id ===
-                    (viewportCheapestId ?? computedItems[0]?.station.id)
-                  }
-                  maxTankCost={stats?.maxTankCost ?? item.tankCost}
-                  litersToFill={litersToFill}
-                  activeFuel={activeFuel}
-                  includeDetour={includeDetour || sortMode === "totalCost"}
-                  isSelected={selectedStationId === item.station.id}
-                  onSelect={() => {
-                    setSelectedStationId(item.station.id);
-                    if (window.innerWidth < 960) {
-                      setMobileView("map");
+                <Fragment key={item.station.id}>
+                  <StationCard
+                    item={item}
+                    rank={index + 1}
+                    isViewportCheapest={
+                      item.station.id ===
+                      (viewportCheapestId ?? computedItems[0]?.station.id)
                     }
-                  }}
-                />
+                    maxTankCost={stats?.maxTankCost ?? item.tankCost}
+                    litersToFill={litersToFill}
+                    activeFuel={activeFuel}
+                    includeDetour={includeDetour || sortMode === "totalCost"}
+                    isSelected={selectedStationId === item.station.id}
+                    onSelect={() => {
+                      setSelectedStationId(item.station.id);
+                      if (window.innerWidth < 960) {
+                        setMobileView("map");
+                      }
+                    }}
+                  />
+                  {index === 1 && computedItems.length >= 2 && (
+                    <aside
+                      className="support-card"
+                      aria-label="Soutenir CarbuLibre"
+                    >
+                      <div className="support-card-left">
+                        <span className="support-icon-wrap" aria-hidden="true">
+                          <Coffee size={15} strokeWidth={1.5} />
+                        </span>
+                        <div className="support-copy">
+                          <span className="support-title">
+                            CarbuLibre vous aide ?
+                          </span>
+                          <span className="support-subtitle">
+                            Gratuit, open source et sans pub
+                          </span>
+                        </div>
+                      </div>
+                      <a
+                        href={
+                          process.env.NEXT_PUBLIC_SUPPORT_URL ||
+                          "https://buymeacoffee.com/carbulibre"
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="support-btn"
+                      >
+                        Offrir un café
+                      </a>
+                    </aside>
+                  )}
+                </Fragment>
               ))}
             </div>
           )}
