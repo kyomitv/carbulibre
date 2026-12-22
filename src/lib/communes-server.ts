@@ -12,6 +12,16 @@ interface GeoApiCommune {
   population?: number;
 }
 
+interface CommunesIndex {
+  bySlug: Map<string, FrenchCity>;
+  sitemapEntries: Array<{ slug: string; priority: number }>;
+}
+
+const INDEX_TTL_MS = 24 * 60 * 60 * 1000; // 24 heures
+let cachedIndex: CommunesIndex | null = null;
+let cachedAt = 0;
+let inFlightIndex: Promise<CommunesIndex> | null = null;
+
 export function slugifyCommune(name: string): string {
   return name
     .normalize("NFD")
@@ -41,9 +51,105 @@ function toFrenchCity(c: GeoApiCommune, slugOverride?: string): FrenchCity | nul
   };
 }
 
+async function buildCommunesIndex(): Promise<CommunesIndex> {
+  const res = await fetch(
+    "https://geo.api.gouv.fr/communes?fields=nom,code,codesPostaux,centre,codeDepartement,population",
+    {
+      signal: AbortSignal.timeout(12000),
+      cache: "no-store",
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`geo.api.gouv.fr HTTP ${res.status}`);
+  }
+
+  const all = (await res.json()) as GeoApiCommune[];
+  const sorted = [...all].sort((a, b) => (b.population ?? 0) - (a.population ?? 0));
+
+  const bySlug = new Map<string, FrenchCity>();
+  const usedSitemapSlugs = new Set<string>();
+  const sitemapEntries: Array<{ slug: string; priority: number }> = [];
+
+  for (const c of sorted) {
+    const base = slugifyCommune(c.nom);
+    if (!base) continue;
+
+    const cityObj = toFrenchCity(c, base);
+    if (!cityObj) continue;
+
+    // Slug court pour la commune la plus peuplée
+    if (!bySlug.has(base)) {
+      bySlug.set(base, cityObj);
+    }
+
+    // Slugs désambiguïsés par code postal (ex: saint-denis-97400)
+    for (const cp of c.codesPostaux ?? []) {
+      const cpSlug = `${base}-${cp}`;
+      if (!bySlug.has(cpSlug)) {
+        bySlug.set(cpSlug, {
+          ...cityObj,
+          slug: cpSlug,
+          postcode: cp,
+          label: `${c.nom} (${cp})`,
+        });
+      }
+    }
+
+    // Sitemap : communes >= 1000 hab.
+    const pop = c.population ?? 0;
+    if (pop >= 1000) {
+      let sitemapSlug = base;
+      if (usedSitemapSlugs.has(sitemapSlug)) {
+        const cp = c.codesPostaux?.[0];
+        if (!cp) continue;
+        sitemapSlug = `${base}-${cp}`;
+        if (usedSitemapSlugs.has(sitemapSlug)) continue;
+      }
+      usedSitemapSlugs.add(sitemapSlug);
+      const priority = pop >= 50000 ? 0.85 : pop >= 10000 ? 0.75 : 0.65;
+      sitemapEntries.push({ slug: sitemapSlug, priority });
+    }
+  }
+
+  return { bySlug, sitemapEntries };
+}
+
+async function getCommunesIndex(): Promise<CommunesIndex | null> {
+  const now = Date.now();
+  if (cachedIndex && now - cachedAt < INDEX_TTL_MS) {
+    return cachedIndex;
+  }
+
+  if (inFlightIndex) {
+    return inFlightIndex.catch(() => cachedIndex);
+  }
+
+  inFlightIndex = buildCommunesIndex()
+    .then((idx) => {
+      cachedIndex = idx;
+      cachedAt = Date.now();
+      return idx;
+    })
+    .finally(() => {
+      inFlightIndex = null;
+    });
+
+  return inFlightIndex.catch(() => cachedIndex);
+}
+
+/**
+ * Reconstruit les apostrophes françaises courantes (d', l', c', s', n', j', t')
+ * pour les requêtes vers geo.api.gouv.fr si le cache complet est indisponible.
+ */
+function reconstructFrenchQuery(baseSlug: string): string {
+  return baseSlug
+    .replace(/(^|-)([ldcsnjt])-([a-z])/g, "$1$2'$3")
+    .replace(/-/g, " ");
+}
+
 /**
  * Résout n'importe quelle commune française depuis un slug (/ville/sens,
- * /ville/villeneuve-sur-yonne, ou /ville/saint-denis-93200 en cas d'homonyme).
+ * /ville/germigny-l-eveque, /ville/villeneuve-sur-yonne, /ville/saint-denis-93200).
  */
 export async function resolveCityBySlug(rawSlug: string): Promise<FrenchCity | null> {
   const slug = decodeURIComponent(rawSlug).trim().toLowerCase();
@@ -52,53 +158,61 @@ export async function resolveCityBySlug(rawSlug: string): Promise<FrenchCity | n
   const preset = getCityBySlug(slug);
   if (preset) return preset;
 
-  // Supporte un éventuel suffixe code postal à 5 chiffres (ex: saint-denis-97400)
+  // 1. Recherche instantanée dans l'index complet en mémoire (35 000 communes)
+  const index = await getCommunesIndex();
+  if (index) {
+    const hit = index.bySlug.get(slug);
+    if (hit) return hit;
+  }
+
+  // 2. Fallback ciblé geo.api.gouv.fr (avec reconstruction d'apostrophes)
   const cpSuffixMatch = slug.match(/^(.+)-(\d{5})$/);
   const baseSlug = cpSuffixMatch ? cpSuffixMatch[1] : slug;
   const targetPostcode = cpSuffixMatch ? cpSuffixMatch[2] : null;
-  const searchQuery = baseSlug.replace(/-/g, " ");
+  const queries = Array.from(
+    new Set([reconstructFrenchQuery(baseSlug), baseSlug.replace(/-/g, " ")])
+  );
 
-  try {
-    const url = `https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(
-      searchQuery
-    )}&fields=nom,code,codesPostaux,centre,codeDepartement,population&boost=population&limit=15`;
+  for (const q of queries) {
+    try {
+      const url = `https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(
+        q
+      )}&fields=nom,code,codesPostaux,centre,codeDepartement,population&boost=population&limit=15`;
 
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(4000),
-      next: { revalidate: 86400 },
-    });
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(4500),
+        next: { revalidate: 86400 },
+      });
 
-    if (!res.ok) return null;
-    const candidates = (await res.json()) as GeoApiCommune[];
-    if (!Array.isArray(candidates) || candidates.length === 0) return null;
+      if (!res.ok) continue;
+      const candidates = (await res.json()) as GeoApiCommune[];
+      if (!Array.isArray(candidates) || candidates.length === 0) continue;
 
-    // 1. Correspondance exacte sur le slug (et code postal si fourni)
-    const exactMatch = candidates.find((c) => {
-      const normalized = slugifyCommune(c.nom);
-      if (normalized !== baseSlug) return false;
-      if (targetPostcode) {
-        return (c.codesPostaux ?? []).includes(targetPostcode);
+      const exactMatch = candidates.find((c) => {
+        const normalized = slugifyCommune(c.nom);
+        if (normalized !== baseSlug) return false;
+        if (targetPostcode) {
+          return (c.codesPostaux ?? []).includes(targetPostcode);
+        }
+        return true;
+      });
+
+      if (exactMatch) {
+        return toFrenchCity(exactMatch, slug);
       }
-      return true;
-    });
 
-    if (exactMatch) {
-      return toFrenchCity(exactMatch, slug);
+      if (targetPostcode) {
+        const byPostcode = candidates.find((c) =>
+          (c.codesPostaux ?? []).includes(targetPostcode)
+        );
+        if (byPostcode) return toFrenchCity(byPostcode, slug);
+      }
+    } catch {
+      // Essayer la requête suivante
     }
-
-    // 2. Fallback si le nom contient des apostrophes ou ligatures particulières
-    const byPostcode = targetPostcode
-      ? candidates.find((c) => (c.codesPostaux ?? []).includes(targetPostcode))
-      : undefined;
-
-    if (byPostcode) {
-      return toFrenchCity(byPostcode, slug);
-    }
-
-    return null;
-  } catch {
-    return null;
   }
+
+  return null;
 }
 
 /**
@@ -150,51 +264,13 @@ export async function fetchNearbyCommunes(
 
 /**
  * Liste toutes les communes françaises (>= 1000 hab.) pour le sitemap SEO.
- * Les homonymes reçoivent un suffixe -codePostal afin d'avoir une URL unique.
  */
 export async function fetchSitemapCommuneSlugs(): Promise<
   Array<{ slug: string; priority: number }>
 > {
-  try {
-    const res = await fetch(
-      "https://geo.api.gouv.fr/communes?fields=nom,codesPostaux,population",
-      {
-        signal: AbortSignal.timeout(12000),
-        cache: "no-store",
-      }
-    );
-    if (!res.ok) {
-      return FRENCH_CITIES.map((c) => ({ slug: c.slug, priority: 0.85 }));
-    }
-
-    const all = (await res.json()) as GeoApiCommune[];
-    const filtered = all
-      .filter((c) => (c.population ?? 0) >= 1000)
-      .sort((a, b) => (b.population ?? 0) - (a.population ?? 0));
-
-    const usedSlugs = new Set<string>();
-    const entries: Array<{ slug: string; priority: number }> = [];
-
-    for (const c of filtered) {
-      const base = slugifyCommune(c.nom);
-      if (!base) continue;
-
-      let slug = base;
-      if (usedSlugs.has(slug)) {
-        const cp = c.codesPostaux?.[0];
-        if (!cp) continue;
-        slug = `${base}-${cp}`;
-        if (usedSlugs.has(slug)) continue;
-      }
-
-      usedSlugs.add(slug);
-      const pop = c.population ?? 1000;
-      const priority = pop >= 50000 ? 0.85 : pop >= 10000 ? 0.75 : 0.65;
-      entries.push({ slug, priority });
-    }
-
-    return entries;
-  } catch {
-    return FRENCH_CITIES.map((c) => ({ slug: c.slug, priority: 0.85 }));
+  const index = await getCommunesIndex();
+  if (index && index.sitemapEntries.length > 0) {
+    return index.sitemapEntries;
   }
+  return FRENCH_CITIES.map((c) => ({ slug: c.slug, priority: 0.85 }));
 }
