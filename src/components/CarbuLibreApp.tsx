@@ -843,7 +843,7 @@ export default function CarbuLibreApp({
                       <a
                         href={
                           process.env.NEXT_PUBLIC_SUPPORT_URL ||
-                          "https://buymeacoffee.com/carbulibre"
+                          "https://paypal.me/KyomiFN"
                         }
                         target="_blank"
                         rel="noopener noreferrer"

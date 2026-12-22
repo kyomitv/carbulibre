@@ -2031,7 +2031,7 @@ a:focus-visible {
   }
 }
 
-/* Inline Buy Me a Coffee Support Card */
+/* Inline Support Card (inverted contrast vs active theme) */
 .support-card {
   display: flex;
   align-items: center;
@@ -2039,17 +2039,30 @@ a:focus-visible {
   gap: 12px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: var(--bg-glass);
+  background: rgba(23, 23, 23, 0.94);
   backdrop-filter: blur(18px) saturate(150%);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--glass-rim);
-  transition: border-color 160ms var(--ease), background-color 160ms var(--ease);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), var(--shadow-sm);
+  color: #fafafa;
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
 }
 
 .support-card:hover {
-  border-color: var(--hairline-strong);
-  background: var(--bg-glass-hover);
+  background: #111111;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+[data-theme="dark"] .support-card {
+  background: rgba(244, 244, 245, 0.95);
+  border-color: rgba(255, 255, 255, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), var(--shadow-sm);
+  color: #141416;
+}
+
+[data-theme="dark"] .support-card:hover {
+  background: #ffffff;
+  border-color: #ffffff;
 }
 
 .support-card-left {
@@ -2063,13 +2076,19 @@ a:focus-visible {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: var(--bg-raised);
-  border: 1px solid var(--hairline);
-  color: var(--ink-primary);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fafafa;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+[data-theme="dark"] .support-icon-wrap {
+  background: rgba(20, 20, 22, 0.08);
+  border-color: rgba(20, 20, 22, 0.12);
+  color: #141416;
 }
 
 .support-copy {
@@ -2082,14 +2101,18 @@ a:focus-visible {
 .support-title {
   font-size: 13px;
   font-weight: 500;
-  color: var(--ink-primary);
+  color: inherit;
   line-height: 1.25;
 }
 
 .support-subtitle {
   font-size: 11px;
-  color: var(--ink-muted);
+  color: rgba(250, 250, 250, 0.68);
   line-height: 1.25;
+}
+
+[data-theme="dark"] .support-subtitle {
+  color: rgba(20, 20, 22, 0.62);
 }
 
 .support-btn {
@@ -2097,9 +2120,9 @@ a:focus-visible {
   height: 30px;
   padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid var(--hairline-strong);
-  background: var(--bg-surface);
-  color: var(--ink-primary);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #fafafa;
+  color: #141416;
   font-size: 12px;
   font-weight: 500;
   text-decoration: none;
@@ -2107,14 +2130,17 @@ a:focus-visible {
   align-items: center;
   justify-content: center;
   white-space: nowrap;
-  transition: background-color 140ms var(--ease), border-color 140ms var(--ease),
-    transform 140ms var(--ease);
+  transition: opacity 140ms var(--ease), transform 140ms var(--ease);
+}
+
+[data-theme="dark"] .support-btn {
+  border-color: rgba(20, 20, 22, 0.16);
+  background: #141416;
+  color: #fafafa;
 }
 
 .support-btn:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
+  opacity: 0.9;
 }
 
 .support-btn:active {
