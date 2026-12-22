@@ -12,6 +12,7 @@ const eslintConfig = defineConfig([
     ".vercel/**",
     "out/**",
     "build/**",
+    "public/maplibre-gl-worker.mjs",
     "next-env.d.ts",
   ]),
 ]);

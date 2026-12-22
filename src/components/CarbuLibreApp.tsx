@@ -5,21 +5,18 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Car,
-  Clock,
   Fuel,
   Info,
   List,
   LocateFixed,
   Map as MapIcon,
   Moon,
-  RefreshCw,
   Search,
   SlidersHorizontal,
   Sun,
   X,
 } from "lucide-react";
 import { FRENCH_CITIES, searchLocalCities } from "@/lib/cities";
-import { FAQ_ITEMS } from "@/lib/seo-schema";
 import {
   computeStationMetrics,
   formatDistanceKm,
@@ -29,6 +26,7 @@ import {
   getGoogleMapsUrl,
   getWazeUrl,
 } from "@/lib/geo";
+import { FAQ_ITEMS } from "@/lib/seo-schema";
 import {
   FUEL_OPTIONS,
   type FuelCode,
@@ -47,7 +45,7 @@ const FuelMap = dynamic(() => import("./FuelMap"), {
   loading: () => (
     <div className="map-loading-skeleton">
       <div className="spinner" />
-      <span>Chargement de la carte OpenStreetMap...</span>
+      <span>Chargement de la carte</span>
     </div>
   ),
 });
@@ -114,6 +112,9 @@ export default function CarbuLibreApp({
   const [includeDetour, setIncludeDetour] = useState<boolean>(false);
   const [isVehicleDrawerOpen, setIsVehicleDrawerOpen] = useState<boolean>(false);
 
+  // Popover filtres
+  const [isFiltersOpen, setIsFiltersOpen] = useState<boolean>(false);
+
   // Données stations (hydratées depuis le SSR si présentes)
   const [stations, setStations] = useState<Station[]>(initialData?.stations ?? []);
   const [sources, setSources] = useState<string[]>(initialData?.sources ?? []);
@@ -136,6 +137,7 @@ export default function CarbuLibreApp({
   const [showAboutModal, setShowAboutModal] = useState<boolean>(false);
 
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const filtersPopoverRef = useRef<HTMLDivElement | null>(null);
   const suppressSuggestRef = useRef<boolean>(false);
   const hasHydratedStorageRef = useRef<boolean>(false);
   const skipInitialFetchRef = useRef<boolean>(Boolean(initialData));
@@ -229,7 +231,7 @@ export default function CarbuLibreApp({
     }
   }, [center, ignoreSavedLocation]);
 
-  // Sauvegarder le profil auto et les préférences (après hydratation initiale)
+  // Sauvegarder le profil auto et les préférences
   useEffect(() => {
     if (!hasHydratedStorageRef.current) return;
     try {
@@ -260,11 +262,15 @@ export default function CarbuLibreApp({
     selectedVehicle,
   ]);
 
-  // Fermer le menu d'autocomplétion au clic extérieur
+  // Fermer l'autocomplétion et le popover filtres au clic extérieur
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
-      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (searchBoxRef.current && !searchBoxRef.current.contains(target)) {
         setShowSuggestions(false);
+      }
+      if (filtersPopoverRef.current && !filtersPopoverRef.current.contains(target)) {
+        setIsFiltersOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -281,7 +287,7 @@ export default function CarbuLibreApp({
           `/api/stations?lat=${lat}&lon=${lon}&radius=${radius}`
         );
         if (!res.ok) {
-          throw new Error("Erreur lors de la récupération des prix");
+          throw new Error("Impossible de récupérer les prix");
         }
         const data = (await res.json()) as StationsApiResponse;
         setStations(data.stations);
@@ -292,7 +298,7 @@ export default function CarbuLibreApp({
         setErrorMsg(
           err instanceof Error
             ? err.message
-            : "Impossible de charger les stations à proximité."
+            : "Impossible de charger les stations à proximité"
         );
       } finally {
         setLoadingStations(false);
@@ -370,7 +376,7 @@ export default function CarbuLibreApp({
   // Géolocalisation navigateur
   const handleGeolocate = () => {
     if (!("geolocation" in navigator)) {
-      setErrorMsg("La géolocalisation n'est pas disponible sur ce navigateur.");
+      setErrorMsg("La géolocalisation n'est pas disponible sur ce navigateur");
       return;
     }
     setLocating(true);
@@ -381,14 +387,12 @@ export default function CarbuLibreApp({
         setCenter({
           lat: pos.coords.latitude,
           lon: pos.coords.longitude,
-          label: "Ma position GPS",
+          label: "Ma position",
         });
       },
       () => {
         setLocating(false);
-        setErrorMsg(
-          "Position GPS refusée ou indisponible. Saisissez une ville ou un code postal."
-        );
+        setErrorMsg("Position GPS indisponible. Saisissez une ville ou un code postal");
       },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
     );
@@ -422,7 +426,15 @@ export default function CarbuLibreApp({
     });
 
     return metrics;
-  }, [stations, only24h, activeFuel, litersToFill, consumptionL100, sortMode, includeDetour]);
+  }, [
+    stations,
+    only24h,
+    activeFuel,
+    litersToFill,
+    consumptionL100,
+    sortMode,
+    includeDetour,
+  ]);
 
   const stats = useMemo(() => {
     if (computedItems.length === 0) return null;
@@ -447,32 +459,24 @@ export default function CarbuLibreApp({
     [computedItems, selectedStationId]
   );
 
+  const hasCustomFilter = only24h || radiusKm !== 10 || sortMode !== "price";
+
   return (
     <div className="app-shell">
-      {/* Top Bar */}
-      <header className="top-header">
-        <div className="header-row-primary">
-          <div className="brand-block">
-            <div className="brand-logo" aria-hidden="true">
-              <Fuel size={18} />
-            </div>
-            <div>
-              <div className="brand-title-line">
-                <Link href="/" className="brand-name-link">
-                  CarbuLibre
-                </Link>
-                <span className="open-pill">Open Data</span>
-              </div>
-              <p className="brand-subtitle">
-                Prix officiels en direct · {center.label}
-              </p>
-            </div>
-          </div>
+      {/* Barre supérieure unique et sobre en verre liquide */}
+      <header className="top-header glass-surface">
+        <div className="header-inner">
+          <Link href="/" className="brand-block" aria-label="CarbuLibre accueil">
+            <span className="brand-mark" aria-hidden="true">
+              <Fuel size={16} strokeWidth={1.5} />
+            </span>
+            <span className="brand-name">CarbuLibre</span>
+          </Link>
 
-          {/* Barre de recherche adresse IGN */}
+          {/* Recherche ville / adresse + GPS intégré */}
           <div className="address-search-area" ref={searchBoxRef}>
             <div className="address-input-wrap">
-              <Search size={16} className="search-leading-icon" />
+              <Search size={15} strokeWidth={1.5} className="search-leading-icon" />
               <input
                 id="address-search-input"
                 type="text"
@@ -503,38 +507,41 @@ export default function CarbuLibreApp({
                     }
                   }
                 }}
-                placeholder="Ville, code postal ou adresse (ex : Lyon, 33000)..."
+                placeholder="Ville ou code postal"
                 aria-label="Rechercher une ville ou une adresse"
                 autoComplete="off"
               />
               {addressQuery && (
                 <button
                   type="button"
-                  className="clear-input-btn"
+                  className="inline-input-btn"
                   onClick={() => {
                     setAddressQuery("");
                     setSuggestions([]);
                   }}
                   aria-label="Effacer"
                 >
-                  <X size={14} />
+                  <X size={14} strokeWidth={1.5} />
                 </button>
               )}
+              <button
+                type="button"
+                className="inline-input-btn locate"
+                onClick={handleGeolocate}
+                disabled={locating}
+                title="Autour de moi"
+                aria-label="Utiliser ma position GPS"
+              >
+                <LocateFixed
+                  size={15}
+                  strokeWidth={1.5}
+                  className={locating ? "spin" : ""}
+                />
+              </button>
             </div>
 
-            <button
-              type="button"
-              className="locate-btn"
-              onClick={handleGeolocate}
-              disabled={locating}
-              title="Utiliser ma position GPS"
-            >
-              <LocateFixed size={16} className={locating ? "spin" : ""} />
-              <span>{locating ? "Localisation..." : "Autour de moi"}</span>
-            </button>
-
             {showSuggestions && suggestions.length > 0 && (
-              <ul className="geocode-dropdown" role="listbox">
+              <ul className="geocode-dropdown glass-surface" role="listbox">
                 {suggestions.map((item, idx) => (
                   <li key={`${item.label}-${idx}`}>
                     <button
@@ -552,7 +559,9 @@ export default function CarbuLibreApp({
                       }}
                     >
                       <span className="geo-label">{item.label}</span>
-                      {item.postcode && <span className="geo-cp">{item.postcode}</span>}
+                      {item.postcode && (
+                        <span className="geo-cp mono">{item.postcode}</span>
+                      )}
                     </button>
                   </li>
                 ))}
@@ -560,171 +569,197 @@ export default function CarbuLibreApp({
             )}
           </div>
 
-          <div className="header-actions-right">
+          {/* Contrôles compacts : Véhicule, Filtres, Thème, Info */}
+          <div className="header-actions">
+            <button
+              type="button"
+              id="vehicle-config-btn"
+              className="vehicle-pill-btn"
+              onClick={() => setIsVehicleDrawerOpen(true)}
+            >
+              <Car size={15} strokeWidth={1.5} />
+              <span className="vehicle-pill-label">
+                {selectedVehicle
+                  ? `${selectedVehicle.brand} ${selectedVehicle.model}`
+                  : "Véhicule"}
+              </span>
+              <span className="vehicle-pill-liters mono">{litersToFill} L</span>
+            </button>
+
+            <div className="filters-popover-wrap" ref={filtersPopoverRef}>
+              <button
+                type="button"
+                className={`icon-btn ${isFiltersOpen || hasCustomFilter ? "is-active" : ""}`}
+                onClick={() => setIsFiltersOpen((v) => !v)}
+                title="Filtres et tri"
+                aria-label="Filtres et tri"
+                aria-expanded={isFiltersOpen}
+              >
+                <SlidersHorizontal size={15} strokeWidth={1.5} />
+                {hasCustomFilter && <span className="filter-active-dot" />}
+              </button>
+
+              {isFiltersOpen && (
+                <div className="filters-popover glass-surface">
+                  <div className="popover-field">
+                    <label htmlFor="radius-select">Rayon</label>
+                    <select
+                      id="radius-select"
+                      value={radiusKm}
+                      onChange={(e) => setRadiusKm(Number(e.target.value))}
+                      className="clean-select"
+                    >
+                      <option value={5}>5 km</option>
+                      <option value={10}>10 km</option>
+                      <option value={20}>20 km</option>
+                      <option value={35}>35 km</option>
+                    </select>
+                  </div>
+
+                  <div className="popover-field">
+                    <label htmlFor="sort-select">Trier par</label>
+                    <select
+                      id="sort-select"
+                      value={sortMode}
+                      onChange={(e) => setSortMode(e.target.value as SortMode)}
+                      className="clean-select"
+                    >
+                      <option value="price">Prix au litre</option>
+                      <option value="totalCost">Plein + trajet A/R</option>
+                      <option value="distance">Distance</option>
+                    </select>
+                  </div>
+
+                  <label className="popover-toggle">
+                    <input
+                      type="checkbox"
+                      checked={only24h}
+                      onChange={(e) => setOnly24h(e.target.checked)}
+                    />
+                    <span>Automates 24h/24 uniquement</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
             <PwaManager />
+
             <button
               type="button"
               id="theme-toggle-btn"
-              className="icon-header-btn theme-toggle-btn"
+              className="icon-btn"
               onClick={toggleTheme}
-              title={theme === "light" ? "Passer en thème sombre" : "Passer en thème clair"}
+              title={theme === "light" ? "Thème sombre" : "Thème clair"}
               aria-label={theme === "light" ? "Passer en thème sombre" : "Passer en thème clair"}
             >
-              {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+              {theme === "light" ? (
+                <Moon size={15} strokeWidth={1.5} />
+              ) : (
+                <Sun size={15} strokeWidth={1.5} />
+              )}
             </button>
+
             <button
               type="button"
-              className="icon-header-btn"
-              onClick={() => loadStations(center.lat, center.lon, radiusKm)}
-              title="Actualiser les prix"
-              aria-label="Actualiser les prix"
-            >
-              <RefreshCw size={16} className={loadingStations ? "spin" : ""} />
-            </button>
-            <button
-              type="button"
-              className="icon-header-btn"
+              className="icon-btn"
               onClick={() => setShowAboutModal(true)}
-              title="Sources Open Data & licence"
+              title="Sources Open Data"
               aria-label="À propos des données ouvertes"
             >
-              <Info size={16} />
+              <Info size={15} strokeWidth={1.5} />
             </button>
           </div>
-        </div>
-
-        {/* Barre carburants, rayon, véhicule */}
-        <div className="header-row-controls">
-          <div className="fuel-selector-scroll" role="tablist" aria-label="Type de carburant">
-            {FUEL_OPTIONS.map((fuel) => {
-              const isActive = activeFuel === fuel.code;
-              return (
-                <button
-                  key={fuel.code}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  className={`fuel-tab ${isActive ? "active" : ""}`}
-                  onClick={() => setActiveFuel(fuel.code)}
-                >
-                  <span
-                    className="fuel-dot"
-                    style={{ backgroundColor: fuel.badgeColor }}
-                  />
-                  <span>{fuel.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="filters-group">
-            <select
-              id="radius-select"
-              value={radiusKm}
-              onChange={(e) => setRadiusKm(Number(e.target.value))}
-              className="compact-select"
-              aria-label="Rayon de recherche"
-            >
-              <option value={5}>Rayon 5 km</option>
-              <option value={10}>Rayon 10 km</option>
-              <option value={20}>Rayon 20 km</option>
-              <option value={35}>Rayon 35 km</option>
-            </select>
-
-            <select
-              id="sort-select"
-              value={sortMode}
-              onChange={(e) => setSortMode(e.target.value as SortMode)}
-              className="compact-select"
-              aria-label="Trier les stations"
-            >
-              <option value="price">Tri : Moins chère</option>
-              <option value="totalCost">Tri : Plein + trajet A/R</option>
-              <option value="distance">Tri : Plus proche</option>
-            </select>
-
-            <button
-              type="button"
-              className={`toggle-pill ${only24h ? "active" : ""}`}
-              onClick={() => setOnly24h((v) => !v)}
-            >
-              24h/24
-            </button>
-          </div>
-
-          {/* Résumé véhicule & calculateur de plein */}
-          <button
-            type="button"
-            id="vehicle-config-btn"
-            className="vehicle-summary-btn"
-            onClick={() => setIsVehicleDrawerOpen(true)}
-          >
-            <Car size={16} />
-            <div className="vehicle-summary-text">
-              <span className="vs-title">
-                {selectedVehicle
-                  ? `${selectedVehicle.brand} ${selectedVehicle.model}`
-                  : "Ma voiture / Réservoir"}
-              </span>
-              <span className="vs-sub">
-                {litersToFill} L ({fillPercent}%)
-                {stats ? ` • Dès ${formatEuros(stats.minTankCost)}` : ""}
-              </span>
-            </div>
-            <SlidersHorizontal size={14} className="vs-edit-icon" />
-          </button>
         </div>
       </header>
 
       {/* Switch Mobile Liste / Carte */}
       <div className="mobile-view-switcher">
-        <button
-          type="button"
-          className={mobileView === "list" ? "active" : ""}
-          onClick={() => setMobileView("list")}
-        >
-          <List size={15} />
-          <span>Liste ({computedItems.length})</span>
-        </button>
-        <button
-          type="button"
-          className={mobileView === "map" ? "active" : ""}
-          onClick={() => setMobileView("map")}
-        >
-          <MapIcon size={15} />
-          <span>Carte interactive</span>
-        </button>
+        <div className="mobile-fuel-row" role="tablist" aria-label="Carburant">
+          {FUEL_OPTIONS.map((fuel) => {
+            const isActive = activeFuel === fuel.code;
+            return (
+              <button
+                key={fuel.code}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`fuel-chip ${isActive ? "active" : ""}`}
+                onClick={() => setActiveFuel(fuel.code)}
+              >
+                {fuel.shortLabel}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mobile-mode-row">
+          <button
+            type="button"
+            className={mobileView === "list" ? "active" : ""}
+            onClick={() => setMobileView("list")}
+          >
+            <List size={15} strokeWidth={1.5} />
+            <span>Liste ({computedItems.length})</span>
+          </button>
+          <button
+            type="button"
+            className={mobileView === "map" ? "active" : ""}
+            onClick={() => setMobileView("map")}
+          >
+            <MapIcon size={15} strokeWidth={1.5} />
+            <span>Carte</span>
+          </button>
+        </div>
       </div>
 
-      {/* Main Split Content */}
+      {/* Workspace scindé sobre */}
       <main className="workspace-split">
-        {/* Colonne gauche : Liste classée */}
+        {/* Panneau gauche : carburants, synthèse sobre, liste */}
         <section
           className={`stations-panel ${
             mobileView === "list" ? "mobile-visible" : "mobile-hidden"
           }`}
           aria-label="Stations-service classées par prix"
         >
-          <h1 className="panel-seo-title">
-            {headingTitle ?? `Stations-service les moins chères — ${center.label}`}
-          </h1>
-
-          {stats && (
-            <div className="summary-strip">
-              <div className="summary-stat">
-                <span>Stations</span>
-                <strong>{computedItems.length}</strong>
-              </div>
-              <div className="summary-stat">
-                <span>Moyenne {activeFuel}</span>
-                <strong className="mono">{formatPricePerLiter(stats.avgPrice)}</strong>
-              </div>
-              <div className="summary-stat highlight">
-                <span>Économie max</span>
-                <strong className="mono">-{formatEuros(stats.maxSavings)}</strong>
-              </div>
+          <div className="panel-top-block">
+            <div className="fuel-bar desktop-only" role="tablist" aria-label="Type de carburant">
+              {FUEL_OPTIONS.map((fuel) => {
+                const isActive = activeFuel === fuel.code;
+                return (
+                  <button
+                    key={fuel.code}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`fuel-chip ${isActive ? "active" : ""}`}
+                    onClick={() => setActiveFuel(fuel.code)}
+                  >
+                    {fuel.shortLabel}
+                  </button>
+                );
+              })}
             </div>
-          )}
+
+            <div className="panel-heading-row">
+              <h1 className="panel-seo-title">
+                {headingTitle ?? `Stations autour de ${center.label}`}
+              </h1>
+              {stats && (
+                <p className="panel-summary-line mono">
+                  <span>{computedItems.length} stations</span>
+                  <span>·</span>
+                  <span>Moy. {formatPricePerLiter(stats.avgPrice)}</span>
+                  {stats.maxSavings >= 1 && (
+                    <>
+                      <span>·</span>
+                      <span className="summary-savings">
+                        -{formatEuros(stats.maxSavings)} max
+                      </span>
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
+          </div>
 
           {errorMsg && (
             <div className="error-banner" role="alert">
@@ -748,12 +783,8 @@ export default function CarbuLibreApp({
 
           {!loadingStations && computedItems.length === 0 && !errorMsg && (
             <div className="empty-state">
-              <Fuel size={28} />
-              <h3>Aucune station trouvée pour {activeFuel}</h3>
-              <p>
-                Essayez d&apos;élargir le rayon de recherche ou de désactiver le filtre
-                24h/24.
-              </p>
+              <h3>Aucune station pour {activeFuel}</h3>
+              <p>Élargissez le rayon ou désactivez le filtre 24h/24.</p>
               <button
                 type="button"
                 className="btn-primary"
@@ -827,15 +858,13 @@ export default function CarbuLibreApp({
 
           {fetchedAt && (
             <footer className="panel-footer">
-              <span>
-                Flux officiel actualisé toutes les 10 min · Sources :{" "}
-                {sources.join(" + ") || "data.economie.gouv.fr"}
-              </span>
+              Flux officiel actualisé toutes les 10 min ·{" "}
+              {sources.join(" · ") || "data.economie.gouv.fr"}
             </footer>
           )}
         </section>
 
-        {/* Colonne droite : Carte Leaflet */}
+        {/* Panneau droit : Carte vectorielle sobre */}
         <section
           className={`map-panel ${
             mobileView === "map" ? "mobile-visible" : "mobile-hidden"
@@ -857,25 +886,19 @@ export default function CarbuLibreApp({
             }
           />
 
-          {/* Mini-carte flottante sur mobile lorsqu'une station est sélectionnée */}
+          {/* Bandeau flottant mobile sobre lorsqu'une station est sélectionnée */}
           {selectedItem && (
-            <div className="mobile-selected-toast">
+            <div className="mobile-selected-toast glass-surface">
               <div className="toast-info">
-                <span className="toast-name">
-                  {selectedItem.station.brand
-                    ? `${selectedItem.station.brand} · `
-                    : ""}
-                  {selectedItem.station.name}
-                </span>
-                <span className="toast-sub">
-                  {formatDistanceKm(selectedItem.station.distanceKm)} ·{" "}
-                  <Clock size={11} />{" "}
+                <span className="toast-name">{selectedItem.station.name}</span>
+                <span className="toast-sub mono">
+                  {formatDistanceKm(selectedItem.station.distanceKm)} · Maj{" "}
                   {formatRelativeTimeFr(selectedItem.updatedAt).exactLabel}
                 </span>
               </div>
-              <div className="toast-price">
+              <div className="toast-price mono">
                 <strong>{formatPricePerLiter(selectedItem.pricePerLiter)}</strong>
-                <span>{formatEuros(selectedItem.tankCost)} le plein</span>
+                <span>{formatEuros(selectedItem.tankCost)}</span>
               </div>
               <div className="toast-actions">
                 <a
@@ -885,8 +908,7 @@ export default function CarbuLibreApp({
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="toast-go"
-                  aria-label="Ouvrir dans Google Maps"
+                  className="toast-go primary"
                 >
                   Maps
                 </a>
@@ -897,8 +919,7 @@ export default function CarbuLibreApp({
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="toast-go waze"
-                  aria-label="Ouvrir dans Waze"
+                  className="toast-go"
                 >
                   Waze
                 </a>
@@ -928,7 +949,7 @@ export default function CarbuLibreApp({
         }}
       />
 
-      {/* Modale À propos Open Source & APIs */}
+      {/* Modale Sources Open Data */}
       {showAboutModal && (
         <div
           className="modal-backdrop"
@@ -937,15 +958,12 @@ export default function CarbuLibreApp({
           aria-modal="true"
           aria-label="Sources ouvertes et licence"
         >
-          <div className="modal-panel compact" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-panel compact glass-surface" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div className="modal-title-group">
-                <div className="modal-icon-badge">
-                  <Info size={18} />
-                </div>
                 <div>
                   <h2>À propos de CarbuLibre</h2>
-                  <p>PWA Open Source (Licence MIT) · 100% APIs gratuites et ouvertes</p>
+                  <p>PWA Open Source (MIT) · 100 % données publiques</p>
                 </div>
               </div>
               <button
@@ -954,42 +972,40 @@ export default function CarbuLibreApp({
                 onClick={() => setShowAboutModal(false)}
                 aria-label="Fermer"
               >
-                <X size={18} />
+                <X size={16} strokeWidth={1.5} />
               </button>
             </div>
             <div className="modal-body about-list">
               <div className="about-item">
-                <strong>Prix des carburants (flux instantané v2)</strong>
+                <strong>Prix des carburants (flux instantané v2 & J-1)</strong>
                 <p>
-                  Ministère de l&apos;Économie et des Finances (DGCCRF) via{" "}
-                  <code>data.economie.gouv.fr</code> — mis à jour toutes les 10 minutes.
+                  Ministère de l&apos;Économie (DGCCRF) via <code>data.economie.gouv.fr</code> et{" "}
+                  <code>donnees.roulez-eco.fr</code>.
                 </p>
               </div>
               <div className="about-item">
-                <strong>Enseignes & noms des stations</strong>
+                <strong>Enseignes &amp; noms des stations</strong>
                 <p>
-                  Enrichissement communautaire open data via{" "}
-                  <code>api.prix-carburants.2aaz.fr</code>.
+                  Enrichissement open data via <code>api.prix-carburants.2aaz.fr</code>.
                 </p>
               </div>
               <div className="about-item">
-                <strong>Recherche d&apos;adresses & communes</strong>
+                <strong>Adresses &amp; communes</strong>
                 <p>
-                  Service de géocodage Géoplateforme IGN / Base Adresse Nationale via{" "}
-                  <code>data.geopf.fr</code>.
+                  Géoplateforme IGN (<code>data.geopf.fr</code>) et API Découpage Administratif (
+                  <code>geo.api.gouv.fr</code>).
                 </p>
               </div>
               <div className="about-item">
-                <strong>Modèles de voitures & consommations</strong>
+                <strong>Modèles de véhicules</strong>
                 <p>
-                  Base <em>Car Labelling</em> de l&apos;ADEME via{" "}
-                  <code>data.ademe.fr</code> et capacités réservoir constructeurs.
+                  Base Car Labelling de l&apos;ADEME via <code>data.ademe.fr</code>.
                 </p>
               </div>
               <div className="about-item">
                 <strong>Fond de carte</strong>
                 <p>
-                  Contributeurs OpenStreetMap &amp; Plan IGN France (Géoplateforme) via Leaflet.
+                  Tuiles vectorielles OpenFreeMap (Positron / Dark) et données OpenStreetMap via MapLibre GL.
                 </p>
               </div>
             </div>
